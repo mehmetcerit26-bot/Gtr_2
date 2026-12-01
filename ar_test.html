@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0a1220">
+<title>Gladiator AR Test · CRT Otomasyon</title>
+<!--
+  Gladiator AR deneme sayfasi · CRT Otomasyon · 01.12.2026 · ar_test v1
+  Amac: tabletin kamerasiyla sahte bir cekim izgarasini gercek zemine oturtmak ve
+  etrafinda yururken yerinde kalip kalmadigini gormek. Gercek cekim verisi YOK (deneme).
+  Teknik: WebXR immersive-ar + hit-test (ARCore). Disaridan kutuphane yok, internetsiz calisabilir.
+  KULLANIM:
+   1) Bu sayfayi Gtr_2 deposuna ar_test.html olarak yukle, tablette internetliyken bir kez ac.
+   2) AR BASLAT > kamera izni ver > tableti yere dogru tutup yavasca gezdir.
+   3) Halka cikinca cekime basladigin koseye (S1-A1) dokun. Izgara oraya oturur.
+   4) Yonu dondurme dugmeleriyle hizala, etrafinda yuru.
+-->
+<style>
+  :root{ --bg:#0a1220; --panel:#13243a; --line:#1e3a52; --text:#d8e8f2; --dim:#6f8ba3; --green:#3fd17a; --yellow:#ffe14a; --red:#e0555f; }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none}
+  html,body{margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .sayfa{max-width:620px; margin:0 auto; padding:18px}
+  h1{font-size:24px; margin:4px 0 12px}
+  .kutu{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px}
+  .satir{display:flex; justify-content:space-between; align-items:center; margin:10px 0; font-size:17px}
+  .satir input{width:90px; font-size:20px; padding:6px; border-radius:8px; border:1px solid var(--line); background:#0a1220; color:var(--text); text-align:center}
+  .btn{background:#21324a; color:var(--text); border:1px solid var(--line); border-radius:10px; font-size:18px; font-weight:700; padding:12px 14px; cursor:pointer}
+  .btn:active{background:#3a5272}
+  .ana{background:#1c6b4a; border-color:#2f9a6c; width:100%; font-size:22px; padding:16px}
+  .ana:disabled{opacity:.4}
+  #durum{font-size:17px; line-height:1.5; margin-top:10px}
+  .bilgi{font-size:14px; color:var(--dim); line-height:1.5}
+  /* AR sirasinda kameranin ustunde gorunen katman */
+  #ovl{display:none; position:fixed; inset:0; pointer-events:none}
+  #ovl.acik{display:block}
+  #ovlUst{position:absolute; left:10px; right:10px; top:10px; background:rgba(10,18,32,.8); border-radius:12px; padding:10px 14px;
+    font-size:18px; font-weight:700; color:var(--yellow); text-align:center; pointer-events:none}
+  #ovlAlt{position:absolute; left:8px; right:8px; bottom:12px; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; pointer-events:auto}
+  #ovlAlt .btn{background:rgba(19,36,58,.88); font-size:17px; padding:14px 4px}
+  #ovlAlt .kirmizi{background:rgba(122,42,48,.9)}
+</style>
+</head>
+<body>
+<div class="sayfa">
+  <h1>Gladiator AR Deneme</h1>
+  <div class="kutu">
+    <div class="satir">Sıra sayısı<input id="iSira" type="number" min="2" max="40" value="4"></div>
+    <div class="satir">Adım sayısı<input id="iAdim" type="number" min="2" max="60" value="10"></div>
+    <div class="satir">Adım aralığı (cm)<input id="iAdimCm" type="number" min="5" max="200" value="30"></div>
+    <div class="satir">Sıra aralığı (cm)<input id="iSiraCm" type="number" min="5" max="200" value="30"></div>
+    <div class="satir">Sonraki sıralar yürüyüşün<button class="btn" id="bSol">SOLUNDA</button></div>
+  </div>
+  <button class="btn ana" id="bBasla" disabled>AR BAŞLAT</button>
+  <div id="durum">Kontrol ediliyor...</div>
+  <div class="kutu bilgi" style="margin-top:14px">
+    Bu bir <b>deneme</b> sayfasıdır, ızgaradaki renkler sahtedir (ortada kırmızı bir "soba" var).<br>
+    1) Tableti yere doğru tutup yavaşça gezdirin, beyaz halka çıkana kadar bekleyin.<br>
+    2) Çekime başladığınız köşeye (S1·A1) dokunun. Izgara oradan <b>yürüyüş yönünüze</b> doğru uzanır.<br>
+    3) ↶ ↷ düğmeleriyle yönü hizalayın, sonra etrafında yürüyün: ızgara yerinde kalıyor mu?<br>
+    Gün ışığında ve desenli zeminde (toprak, çim) daha iyi çalışır.
+  </div>
+</div>
+
+<!-- AR katmani (kamera goruntusunun ustunde) -->
+<div id="ovl">
+  <div id="ovlUst">Zemin aranıyor...</div>
+  <div id="ovlAlt">
+    <button class="btn" id="oSol5">↶ 5°</button>
+    <button class="btn" id="oYeniden">YENİDEN</button>
+    <button class="btn" id="oSag5">↷ 5°</button>
+    <button class="btn" id="oSol1">↶ 1°</button>
+    <button class="btn kirmizi" id="oCik">ÇIK</button>
+    <button class="btn" id="oSag1">↷ 1°</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let sol = true;
+$("bSol").onclick = () => { sol = !sol; $("bSol").textContent = sol ? "SOLUNDA" : "SAĞINDA"; };
+function durum(t, renk) { const e = $("durum"); e.innerHTML = t; e.style.color = renk || ""; }
+
+// ---------- destek kontrolu ----------
+(async function kontrol() {
+  if (!window.isSecureContext) { durum("Sayfa https adresinden açılmalı (GitHub Pages).", "#e0555f"); return; }
+  if (!navigator.xr) { durum("Bu tarayıcı WebXR desteklemiyor. Chrome ya da Chrome Beta kullanın.", "#e0555f"); return; }
+  try {
+    const var_ = await navigator.xr.isSessionSupported("immersive-ar");
+    if (!var_) { durum("Bu cihazda AR desteklenmiyor (ARCore yok ya da güncel değil).", "#e0555f"); return; }
+    durum("AR destekleniyor ✓ · <b>AR BAŞLAT</b>'a basın.", "#3fd17a");
+    $("bBasla").disabled = false;
+  } catch (e) { durum("AR kontrolü başarısız: " + e.message, "#e0555f"); }
+})();
+
+// ---------- sahte cekim verisi (FARK degerleri) ----------
+let R = 4, A = 10, adimM = 0.3, siraM = 0.3, veri = [];
+function veriYap() {
+  veri = [];
+  const tr = (R - 1) / 2, ta = Math.round((A - 1) / 2);
+  for (let r = 0; r < R; r++) {
+    const s = [];
+    for (let a = 0; a < A; a++) s.push(20 * Math.exp(-((a - ta) ** 2 + (r - tr) ** 2 * 1.5) / 4) + (Math.random() - 0.5) * 2);
+    veri.push(s);
+  }
+}
+// FARK skalasi (tablet sayfasi ile ayni renkler), aralik 20
+const FARK_DURAK = [[-1, [30, 60, 220]], [-0.5, [0, 190, 235]], [0, [0, 185, 80]], [0.5, [250, 225, 0]], [1, [230, 30, 0]]];
+function renkFark(d) {
+  const t = Math.max(-1, Math.min(1, d / 20));
+  for (let i = 1; i < FARK_DURAK.length; i++) {
+    const [t1, c1] = FARK_DURAK[i - 1], [t2, c2] = FARK_DURAK[i];
+    if (t <= t2) { const k = (t - t1) / (t2 - t1); return c1.map((v, j) => (v + (c2[j] - v) * k) / 255); }
+  }
+  return FARK_DURAK[4][1].map(v => v / 255);
+}
+
+// ---------- WebGL ----------
+let gl, prog, loc = {}, tampon;
+const VS = "attribute vec3 p; attribute vec4 c; uniform mat4 P, V, M; varying vec4 vc;" +
+           "void main(){ gl_Position = P * V * M * vec4(p, 1.0); vc = c; }";
+const FS = "precision mediump float; varying vec4 vc; void main(){ gl_FragColor = vc; }";
+function glHazirla(canvas) {
+  gl = canvas.getContext("webgl", { xrCompatible: true, alpha: true, antialias: true });
+  const sh = (tip, kod) => { const s = gl.createShader(tip); gl.shaderSource(s, kod); gl.compileShader(s); return s; };
+  prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog); gl.useProgram(prog);
+  loc = { p: gl.getAttribLocation(prog, "p"), c: gl.getAttribLocation(prog, "c"),
+          P: gl.getUniformLocation(prog, "P"), V: gl.getUniformLocation(prog, "V"), M: gl.getUniformLocation(prog, "M") };
+  tampon = gl.createBuffer();
+}
+const BIRIM = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+// dizi: [x,y,z, r,g,b,a] ucgenler
+function ciz(dizi, M) {
+  if (!dizi.length) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, tampon);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(dizi), gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(loc.p); gl.vertexAttribPointer(loc.p, 3, gl.FLOAT, false, 28, 0);
+  gl.enableVertexAttribArray(loc.c); gl.vertexAttribPointer(loc.c, 4, gl.FLOAT, false, 28, 12);
+  gl.uniformMatrix4fv(loc.M, false, M || BIRIM);
+  gl.drawArrays(gl.TRIANGLES, 0, dizi.length / 7);
+}
+function dortgen(d, a, b, c, e, renk) {   // a,b,c,e: kose noktalari (sirali), renk [r,g,b,a]
+  for (const p of [a, b, c, a, c, e]) d.push(p[0], p[1], p[2], ...renk);
+}
+
+// halka (zemin bulundu isareti) - yerel duzlemde (y yukari)
+const HALKA = (() => {
+  const d = [], n = 40, r1 = 0.07, r2 = 0.10;
+  for (let i = 0; i < n; i++) {
+    const a1 = i / n * Math.PI * 2, a2 = (i + 1) / n * Math.PI * 2;
+    const p = (r, a) => [Math.cos(a) * r, 0, Math.sin(a) * r];
+    dortgen(d, p(r1, a1), p(r2, a1), p(r2, a2), p(r1, a2), [1, 1, 1, 0.9]);
+  }
+  return d;
+})();
+
+// ---------- izgara (dunya koordinatinda) ----------
+let koken = null, ileri = null;   // koken: S1-A1 kosesi, ileri: yuruyus yonu (yatay birim vektor)
+let izgaraDizi = [];
+function izgaraKur() {
+  izgaraDizi = [];
+  if (!koken) return;
+  const f = ileri, yan0 = [-f[2], 0, f[0]];                 // sag taraf
+  const yan = sol ? [-yan0[0], 0, -yan0[2]] : yan0;          // sonraki siralar bu yone
+  const y = koken[1] + 0.004;
+  const nokta = (u, v) => [koken[0] + f[0] * u + yan[0] * v, y, koken[2] + f[2] * u + yan[2] * v];
+  const W = A * adimM, H = R * siraM, bosluk = 0.008;
+  // koyu taban
+  dortgen(izgaraDizi, nokta(0, 0), nokta(W, 0), nokta(W, H), nokta(0, H), [0.04, 0.07, 0.12, 0.45]);
+  // hucreler (zikzak yok: hucre konumu fiziksel konumdur)
+  for (let r = 0; r < R; r++) for (let a = 0; a < A; a++) {
+    const c = renkFark(veri[r][a]);
+    const u0 = a * adimM + bosluk, u1 = (a + 1) * adimM - bosluk, v0 = r * siraM + bosluk, v1 = (r + 1) * siraM - bosluk;
+    dortgen(izgaraDizi, nokta(u0, v0), nokta(u1, v0), nokta(u1, v1), nokta(u0, v1), [c[0], c[1], c[2], 0.62]);
+  }
+  // S1-A1 kosesi: beyaz kare
+  dortgen(izgaraDizi, nokta(-0.05, -0.05), nokta(0.05, -0.05), nokta(0.05, 0.05), nokta(-0.05, 0.05), [1, 1, 1, 0.95]);
+  // yuruyus yonu oku (izgaranin disinda, 1. siranin yaninda)
+  const ok0 = nokta(0.15, -0.12), ok1 = nokta(0.55, -0.12);
+  dortgen(izgaraDizi, nokta(0.15, -0.135), nokta(0.45, -0.135), nokta(0.45, -0.105), nokta(0.15, -0.105), [1, 0.88, 0.29, 0.95]);
+  for (const p of [nokta(0.45, -0.17), ok1, nokta(0.45, -0.07)]) izgaraDizi.push(p[0], p[1], p[2], 1, 0.88, 0.29, 0.95);
+  // en buyuk anomalinin ustune dikey kirmizi isaret (40 cm)
+  let br = 0, ba = 0;
+  for (let r = 0; r < R; r++) for (let a = 0; a < A; a++) if (veri[r][a] > veri[br][ba]) { br = r; ba = a; }
+  const m = nokta((ba + 0.5) * adimM, (br + 0.5) * siraM), w = 0.015, hY = 0.40;
+  for (const [dx, dz] of [[w, 0], [0, w]]) {
+    dortgen(izgaraDizi, [m[0] - dx, y, m[2] - dz], [m[0] + dx, y, m[2] + dz], [m[0] + dx, y + hY, m[2] + dz], [m[0] - dx, y + hY, m[2] - dz], [0.9, 0.12, 0.1, 0.95]);
+  }
+}
+function dondur(derece) {
+  if (!ileri) return;
+  const a = derece * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  // y ekseni etrafinda (yukaridan bakinca + = saat yonunun tersi)
+  ileri = [ileri[0] * c + ileri[2] * s, 0, -ileri[0] * s + ileri[2] * c];
+  izgaraKur();
+}
+
+// ---------- AR oturumu ----------
+let oturum = null, refUzay = null, gozUzay = null, hitKaynak = null, halkaM = null, sonGoz = null;
+function ust(t) { $("ovlUst").textContent = t; }
+async function arBaslat() {
+  R = Math.max(2, Math.min(40, parseInt($("iSira").value, 10) || 4));
+  A = Math.max(2, Math.min(60, parseInt($("iAdim").value, 10) || 10));
+  adimM = Math.max(5, Math.min(200, parseInt($("iAdimCm").value, 10) || 30)) / 100;
+  siraM = Math.max(5, Math.min(200, parseInt($("iSiraCm").value, 10) || 30)) / 100;
+  veriYap(); koken = null; ileri = null; izgaraDizi = [];
+  try {
+    oturum = await navigator.xr.requestSession("immersive-ar", {
+      requiredFeatures: ["hit-test"], optionalFeatures: ["dom-overlay"], domOverlay: { root: $("ovl") } });
+  } catch (e) { durum("AR başlatılamadı: " + e.message, "#e0555f"); return; }
+  $("ovl").classList.add("acik"); ust("Zemin aranıyor... tableti yere doğru tutup yavaşça gezdirin");
+  const canvas = document.createElement("canvas");
+  glHazirla(canvas);
+  await gl.makeXRCompatible();
+  oturum.updateRenderState({ baseLayer: new XRWebGLLayer(oturum, gl) });
+  refUzay = await oturum.requestReferenceSpace("local");
+  gozUzay = await oturum.requestReferenceSpace("viewer");
+  hitKaynak = await oturum.requestHitTestSource({ space: gozUzay });
+  oturum.addEventListener("select", dokunma);
+  oturum.addEventListener("end", () => {
+    $("ovl").classList.remove("acik"); oturum = null; hitKaynak = null;
+    durum("AR kapandı. Tekrar denemek için <b>AR BAŞLAT</b>.", "#3fd17a");
+  });
+  oturum.requestAnimationFrame(kare);
+}
+function dokunma() {
+  if (koken || !halkaM) return;                       // yerlestirildiyse YENIDEN'e basilmali
+  koken = [halkaM[12], halkaM[13], halkaM[14]];
+  // ileri yon: kameranin baktigi yonun yatay izdusumu
+  let fx = 0, fz = -1;
+  if (sonGoz) { fx = -sonGoz[8]; fz = -sonGoz[10]; }
+  const L = Math.hypot(fx, fz) || 1; ileri = [fx / L, 0, fz / L];
+  izgaraKur();
+  ust("Yerleştirildi ✓ · ↶ ↷ ile hizalayın, etrafında yürüyün");
+}
+function kare(t, frame) {
+  const s = frame.session; s.requestAnimationFrame(kare);
+  const poz = frame.getViewerPose(refUzay);
+  const katman = s.renderState.baseLayer;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, katman.framebuffer);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (!poz) return;
+  sonGoz = poz.transform.matrix;
+  halkaM = null;
+  if (!koken && hitKaynak) {
+    const sonuc = frame.getHitTestResults(hitKaynak);
+    if (sonuc.length) {
+      halkaM = sonuc[0].getPose(refUzay).transform.matrix;
+      ust("Zemin bulundu ✓ · çekime başladığınız köşeye (S1·A1) dokunun");
+    }
+  }
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
+  for (const v of poz.views) {
+    const vp = katman.getViewport(v);
+    gl.viewport(vp.x, vp.y, vp.width, vp.height);
+    gl.uniformMatrix4fv(loc.P, false, v.projectionMatrix);
+    gl.uniformMatrix4fv(loc.V, false, v.transform.inverse.matrix);
+    if (koken) ciz(izgaraDizi);
+    else if (halkaM) ciz(HALKA, halkaM);
+  }
+}
+
+// katman dugmeleri (dokunma AR "select" olayina gitmesin)
+for (const id of ["oSol5", "oSag5", "oSol1", "oSag1", "oYeniden", "oCik"]) $(id).addEventListener("beforexrselect", e => e.preventDefault());
+$("oSol5").onclick = () => dondur(5);
+$("oSag5").onclick = () => dondur(-5);
+$("oSol1").onclick = () => dondur(1);
+$("oSag1").onclick = () => dondur(-1);
+$("oYeniden").onclick = () => { koken = null; ileri = null; izgaraDizi = []; ust("Zemin aranıyor... köşeye tekrar dokunun"); };
+$("oCik").onclick = () => { if (oturum) oturum.end(); };
+$("bBasla").onclick = arBaslat;
+</script>
+</body>
+</html>
