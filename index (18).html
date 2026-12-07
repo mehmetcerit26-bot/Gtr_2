@@ -1,0 +1,2052 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0a1220">
+<title>Gladiator Tablet v18 · CRT Otomasyon</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-512.png">
+<link rel="apple-touch-icon" href="icon-512.png">
+<!--
+  Gladiator GTR Power Max  ->  Tablet (Chrome, Web Serial over Bluetooth)
+  CRT Otomasyon · 07.12.2026 · v18
+  v18: HACIM'de guclu cekirdek en ustte ve ortada (zayif lekeler cok saydam, gucluden zayifa degil zayiftan gucluye cizim), ESIK varsayilan %45
+  v17: HACIM yumusak gorunum (GTR gibi oval lekeler, ara doldurma, yumusak DILIM duzlemi)
+  v16: GOR: HACIM (sahte derinlik dilimleri: cekim dalga boyuna gore katmanlara ayrilir, toprak altinda
+       kup bulutu; DILIM ile tek katman, ESIK ile zayif izleri gizleme). Derinlik TAHMINDIR, olcum degil.
+  v15: sira duzeltmesi (zemin kaymasi / sira basi etkisi), dipol uyarisi (guclu arti ve eksi yan yana = demir)
+  v14: AR (cekimi kamerayla gercek zemine oturtma, anomali cubuklari), sw.js yeni sayfa duzeltmesi
+  v13: dil secenegi (Turkce / Arapca / Ingilizce), Arapcada sagdan sola yazi ve Arapca rakam
+  v12: derinlik cekim zeminine gore, kenara tasan yon ortalamaya girmez, KALIBRE ET (gercek derinlik -> katsayi),
+       YON dugmesi (tablet pusulasi) + kuzey oku, GOR: YERALTI (anomaliler tahmini derinlikte top olarak)
+  v11: SKALA: FARK (zemin = cekimin medyani, sadece fark renklenir, aralik ayarlanir),
+       sicrama filtresi (komsularindan 60+ farkli tek nokta gri X, hesaplara girmez),
+       GTR enterpolasyonlu .g3d (yarim adimli) dogru acilir, .g3d'nin zikzak bilgisi dosyadan alinir
+  v10: internetsiz calisma (PWA): sw.js + manifest.json + icon-512.png, ana ekrana eklenebilir
+  v9: CSV acma (DOSYA AC .g3d + .csv), Bluetooth kopunca otomatik yeniden baglanma
+  v8: 3D baslangic yonu GTR gorunumuyle ayni (sira 1 sagda, adim 1 onde), 4 kose etiketi
+  v7: 3D basamakli (GTR gibi: her sira duz bir basamak, siralar arasi dik gecis)
+  v6: 3D gorunum (parmakla dondur, iki parmakla yakinlastir, yukseklik abartma)
+  v5: GTR gorunumunde GTR renk skalasi, genis cizim, basamakli sira gecisi
+  v4: GTR gorunumu GTR yonunde (sira 1 sagda, adim 1 altta), derinlik cm/m
+  v3: dikey ekran duzeni, .g3d kaydet/ac (GTR uyumlu), izgarada dokun -> derinlik tahmini
+
+  KULLANIM:
+   1) Tablet Ayarlar > Bluetooth: GTR_POWERMAX ile esles (sifre 1234)
+   2) ESP32 kutusu ve laptop BlueSoleil KAPALI olsun (cihaz tek baglanti kabul eder)
+   3) Bu sayfayi Chrome'da https adresinden ac (GitHub Pages)
+   4) BAGLAN > listeden GTR_POWERMAX sec
+   5) Cihazda Metal Bosluk > mavi tus, sondayi gezdir
+
+  PROTOKOL: her satir bir sayi "123\r\n" (0..255), her deger 4 kez tekrar eder,
+  canli akista ~0.55 sn'de bir yeni deger. Cekim basi isareti: 18,229,149,64,218
+-->
+<style>
+  :root{
+    --bg:#0a1220; --panel:#13243a; --line:#1e3a52; --text:#d8e8f2; --dim:#6f8ba3;
+    --cyan:#3fd7e0; --green:#3fd17a; --amber:#e8a13a; --red:#e0555f; --yellow:#ffe14a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none}
+  html,body{margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden}
+  #app{display:flex; flex-direction:column; height:100vh; height:100dvh}
+  header{display:flex; align-items:center; gap:14px; padding:8px 12px; background:var(--panel);
+    border-bottom:1px solid var(--line); flex:0 0 auto}
+  .dot{width:16px; height:16px; border-radius:50%; background:var(--red); box-shadow:0 0 8px currentColor; flex:0 0 auto}
+  .dot.on{background:var(--green)}
+  .val{font-size:clamp(15px,2.2vw,22px); font-weight:700; min-width:80px}
+  .val small{font-size:13px; color:var(--dim); font-weight:500; margin-right:4px}
+  .adim{font-size:clamp(20px,4.2vw,38px); font-weight:800; color:var(--yellow); letter-spacing:1px; flex:1; text-align:center; white-space:nowrap}
+  .adim span{color:var(--text); font-size:.8em; margin-left:.5em}
+  .cekim{font-size:18px; color:var(--dim); min-width:60px; text-align:right}
+  .btn{background:#21324a; color:var(--text); border:1px solid var(--line); border-radius:10px;
+    font-size:clamp(14px,1.8vw,18px); font-weight:700; padding:10px 14px; cursor:pointer; white-space:nowrap}
+  .btn:active{background:#3a5272}
+  .btn.ana{background:#1c6b4a; border-color:#2f9a6c}
+  .btn.kirmizi{background:#7a2a30; border-color:#a5434b}
+  #graf{flex:0 0 30%; position:relative; border-bottom:1px solid var(--line)}
+  #izg{flex:1 1 auto; position:relative}
+  #cIzg{touch-action:none}
+  canvas{position:absolute; inset:0; width:100%; height:100%; display:block}
+  footer{display:grid; grid-template-columns:repeat(auto-fit,minmax(104px,1fr)); gap:6px; padding:6px; background:var(--panel); border-top:1px solid var(--line); flex:0 0 auto}
+  footer .btn{font-size:clamp(12px,1.6vw,16px); padding:12px 2px}
+  @media (orientation:portrait){ #graf{flex-basis:24%} }
+  #cProfil{position:static; width:100%; height:260px; background:#0a1220; border-radius:10px; margin:8px 0}
+  #mDerin .kutu{width:min(760px,96vw)}
+  #derinSonuc{font-size:clamp(18px,3vw,26px); font-weight:800; color:var(--yellow); margin:6px 0}
+  #derinDetay{font-size:15px; color:var(--text); line-height:1.5}
+  #mesaj{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:rgba(19,36,58,.95);
+    border:2px solid var(--green); color:var(--green); padding:12px 26px; border-radius:12px; font-size:22px; font-weight:700;
+    pointer-events:none; opacity:0; transition:opacity .3s; white-space:nowrap; z-index:5}
+  #mesaj.goster{opacity:1}
+  .modal{position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; z-index:10}
+  .modal.acik{display:flex}
+  .kutu{background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px; width:min(420px,92vw)}
+  .kutu h3{margin:0 0 10px; font-size:20px}
+  #tusEkran{font-size:44px; font-weight:800; text-align:center; background:#0a1220; border-radius:10px; padding:10px; margin-bottom:12px; color:var(--yellow); min-height:70px}
+  .tuslar{display:grid; grid-template-columns:repeat(3,1fr); gap:10px}
+  .tuslar .btn{font-size:28px; padding:16px 0}
+  .bilgi{font-size:14px; color:var(--dim); margin-top:10px; line-height:1.4}
+  .ayar{display:flex; align-items:center; justify-content:space-between; margin:10px 0; font-size:17px}
+  .ayar input{width:90px; font-size:20px; padding:6px; border-radius:8px; border:1px solid var(--line); background:#0a1220; color:var(--text); text-align:center}
+  /* v13: Arapca (sagdan sola) */
+  [dir=rtl] .adim{letter-spacing:0}
+  [dir=rtl] .adim span{margin-left:0; margin-right:.5em}
+  [dir=rtl] .val small{margin-right:0; margin-left:4px}
+  [dir=rtl] .cekim{text-align:left}
+  /* v14: AR katmani (kamera goruntusunun ustunde) */
+  #arOvl{display:none; position:fixed; inset:0; pointer-events:none; z-index:20}
+  #arOvl.acik{display:block}
+  #arUst{position:absolute; left:10px; right:10px; top:10px; background:rgba(10,18,32,.8); border-radius:12px; padding:10px 14px;
+    font-size:18px; font-weight:700; color:var(--yellow); text-align:center}
+  #arAlt{position:absolute; left:8px; right:8px; bottom:12px; display:grid; grid-template-columns:repeat(3,1fr); gap:8px; pointer-events:auto}
+  #arAlt .btn{background:rgba(19,36,58,.88); font-size:17px; padding:14px 4px}
+  #arAlt .kirmizi{background:rgba(122,42,48,.9)}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="dot" id="dot"></div>
+    <button class="btn ana" id="bBaglan">BAĞLAN</button>
+    <div class="val"><small data-i18n="deger"></small><span id="vDeger">---</span></div>
+    <div class="adim" id="vAdim">ADIM 0/20<span>S:1</span></div>
+    <div class="cekim" id="vCekim">Ç#0</div>
+    <button class="btn" id="bYon">YÖN</button>
+    <button class="btn" id="bAyar">⚙</button>
+  </header>
+  <div id="graf"><canvas id="cGraf" dir="ltr"></canvas><div id="mesaj"></div></div>
+  <div id="izg"><canvas id="cIzg" dir="ltr"></canvas>
+    <div id="uc3d" style="position:absolute; right:8px; top:8px; display:none; gap:6px; z-index:3">
+      <button class="btn" id="u3Az" data-i18n="yuk_az"></button><button class="btn" id="u3Cok" data-i18n="yuk_cok"></button><button class="btn" id="u3Sifir" data-i18n="sifirla"></button><button class="btn" id="haDilim"></button><button class="btn" id="haEsik"></button>
+    </div></div>
+  <footer>
+    <button class="btn kirmizi" id="bTemizle" data-i18n="temizle"></button>
+    <button class="btn" id="bSira" data-i18n="sira_btn"></button>
+    <button class="btn" id="bAdim">ADIM: 20</button>
+    <button class="btn" id="bZik">ZİKZAK</button>
+    <button class="btn" id="bSkala">SKALA: SABİT</button>
+    <button class="btn" id="bGorunum">GÖR: IZGARA</button>
+    <button class="btn" id="bSes">SES: AÇIK</button>
+    <button class="btn" id="bKaydet" data-i18n="kaydet_csv"></button>
+    <button class="btn" id="bG3d" data-i18n="kaydet_g3d"></button>
+    <button class="btn" id="bAc" data-i18n="dosya_ac"></button>
+    <button class="btn ana" id="bAR" data-i18n="ar_btn"></button>
+    <input type="file" id="dosyaSec" accept=".g3d,.csv" style="display:none">
+  </footer>
+</div>
+
+<!-- v14: AR katmani -->
+<div id="arOvl">
+  <div id="arUst"></div>
+  <div id="arAlt">
+    <button class="btn" id="arSol5">↶ 5°</button>
+    <button class="btn" id="arYeniden" data-i18n="ar_yeniden"></button>
+    <button class="btn" id="arSag5">↷ 5°</button>
+    <button class="btn" id="arSol1">↶ 1°</button>
+    <button class="btn kirmizi" id="arCik" data-i18n="ar_cik"></button>
+    <button class="btn" id="arSag1">↷ 1°</button>
+  </div>
+</div>
+
+<!-- Adim tus takimi -->
+<div class="modal" id="mAdim">
+  <div class="kutu">
+    <h3 data-i18n="adim_h3"></h3>
+    <div id="tusEkran">20</div>
+    <div class="tuslar" id="tuslar"></div>
+    <div class="bilgi" data-i18n="adim_bilgi"></div>
+  </div>
+</div>
+
+<!-- Derinlik tahmini -->
+<div class="modal" id="mDerin">
+  <div class="kutu">
+    <h3 data-i18n="derin_h3"></h3>
+    <div id="derinSonuc">-</div>
+    <canvas id="cProfil" dir="ltr"></canvas>
+    <div id="derinDetay"></div>
+    <div class="ayar" style="margin-top:12px"><span data-i18n="gercek_derin"></span>
+      <span><input id="dGercek" type="number" min="10" max="2000" placeholder="130"> <button class="btn" id="dKalibre" data-i18n="kalibre"></button></span></div>
+    <div class="bilgi" data-i18n="derin_bilgi"></div>
+    <div style="display:flex; gap:10px; margin-top:12px"><button class="btn ana" style="flex:1" id="dKapat" data-i18n="kapat"></button></div>
+  </div>
+</div>
+
+<!-- Yuruyus yonu -->
+<div class="modal" id="mYon">
+  <div class="kutu">
+    <h3 data-i18n="yon_h3"></h3>
+    <div id="yonCanli" style="font-size:44px; font-weight:800; text-align:center; color:var(--yellow); background:#0a1220; border-radius:10px; padding:10px">---</div>
+    <div class="bilgi" data-i18n="yon_bilgi"></div>
+    <button class="btn ana" style="width:100%; margin-top:10px" id="yKaydet" data-i18n="yon_kaydet"></button>
+    <div class="ayar"><span data-i18n="elle_gir"></span><span><input id="yElle" type="number" min="0" max="359"> <button class="btn" id="yElleK" data-i18n="kaydet"></button></span></div>
+    <div class="ayar"><span data-i18n="sonraki_sira"></span><button class="btn" id="ySol"></button></div>
+    <div style="display:flex; gap:10px; margin-top:12px">
+      <button class="btn kirmizi" style="flex:1" id="ySil" data-i18n="yon_sil"></button>
+      <button class="btn" style="flex:1" id="yKapat" data-i18n="kapat"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Ayarlar -->
+<div class="modal" id="mAyar">
+  <div class="kutu">
+    <h3 data-i18n="ayar_h3"></h3>
+    <div class="ayar"><span data-i18n="a_dil"></span><button class="btn" id="aDil"></button></div>
+    <div class="ayar"><span data-i18n="a_bos"></span><input id="aBos" type="number" min="0" max="100"></div>
+    <div class="ayar"><span data-i18n="a_met"></span><input id="aMet" type="number" min="150" max="255"></div>
+    <div class="ayar"><span data-i18n="a_adimcm"></span><input id="aAdimCm" type="number" min="5" max="300"></div>
+    <div class="ayar"><span data-i18n="a_siracm"></span><input id="aSiraCm" type="number" min="5" max="300"></div>
+    <div class="ayar"><span data-i18n="a_fark"></span><input id="aFark" type="number" min="3" max="120"></div>
+    <div class="ayar"><span data-i18n="a_filtre"></span><button class="btn" id="aFiltre">AÇIK</button></div>
+    <div class="ayar"><span data-i18n="a_siraduz"></span><button class="btn" id="aSiraDuz"></button></div>
+    <div class="ayar"><span><span data-i18n="a_kat"></span> <b id="aKat">1,00</b></span><button class="btn" id="aKatSifir" data-i18n="sifirla"></button></div>
+    <div class="ayar"><span data-i18n="a_tik"></span><button class="btn" id="aTik">AÇIK</button></div>
+    <div class="ayar"><span data-i18n="a_demo"></span><button class="btn" id="aDemo"></button></div>
+    <div style="display:flex; gap:10px; margin-top:14px">
+      <button class="btn ana" style="flex:1" id="aTamam" data-i18n="tamam"></button>
+    </div>
+    <div class="bilgi"><span data-i18n="a_bilgi"></span> <b id="cevrimdisi"></b></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ======================= AYARLAR / DURUM =======================
+const ISARET = [18, 229, 149, 64, 218];
+const YER = (() => { try { return JSON.parse(localStorage.getItem("gladiator_ayar") || "{}"); } catch (e) { return {}; } })();
+const S = {
+  adimSayisi: YER.adimSayisi || 20,
+  zikzak: YER.zikzak !== undefined ? YER.zikzak : true,
+  skala: YER.skala || (YER.skalaOto ? "oto" : "sabit"),   // sabit / oto / fark
+  farkAralik: YER.farkAralik || 20,
+  filtre: YER.filtre !== undefined ? YER.filtre : true,
+  siraDuz: YER.siraDuz === true,   // v15: sira duzeltmesi (varsayilan kapali)
+  gtrGorunum: !!YER.gtrGorunum,
+  uc: !!YER.uc,
+  yeralti: !!YER.yeralti,
+  hacim: !!YER.hacim,   // v16
+  derinKat: YER.derinKat || 1,
+  ses: YER.ses !== undefined ? YER.ses : true,
+  tik: YER.tik !== undefined ? YER.tik : true,
+  bosEsik: YER.bosEsik !== undefined ? YER.bosEsik : 5,
+  metEsik: YER.metEsik !== undefined ? YER.metEsik : 250,
+  adimCm: YER.adimCm || 40,
+  siraCm: YER.siraCm || 40,
+  dil: ["tr", "ar", "en"].includes(YER.dil) ? YER.dil : "tr",   // v13
+};
+// ======================= DIL (v13): Turkce / Arapca / Ingilizce =======================
+// Metinler buradan gelir. Arapcada yazi sagdan sola ve rakamlar Arapca (٠١٢٣...).
+// Dosyalara (CSV/G3D) yazilan sayilar her zaman normal rakam kalir.
+const DIL = {
+  tr: {
+    a_siraduz: "Sıra düzeltmesi (zemin kayması)",
+    g_hacim: "HACİM", b_dilim: x => `DİLİM: ${x}`, dilim_tumu: "TÜMÜ", b_esik: x => `EŞİK %${x}`,
+    ha_az: "Hacim görünümü için en az 3 sıra × 3 adım gerekli",
+    ha_yok: "Belirgin iz yok (EŞİK'i düşürmeyi deneyin)",
+    ha_bilgi: (k, en) => `Tahmini derinlik (${k}), ölçüm değil · kırmızı: artı · mavi: eksi${en ? " · en güçlü: " + en : ""}`,
+    ha_kucuk: "Küçük çekim: derin katmanlar güvenilmez (en az 10 sıra × 15 adım önerilir)",
+    dipol_uyari: (p, n) => `DİPOL: ${p} (+) ve ${n} (−) yan yana · BOŞLUK DEĞİL, DEMİR OLABİLİR`,
+    d_dipol: "Dipol: bu noktanın yanında güçlü artı ve eksi yan yana. Bu bir boşluk değil, büyük ihtimalle demir bir cismin iki kutbu.",
+    ar_btn: "AR", ar_veri_yok: "AR İÇİN ÖNCE ÇEKİM YAPIN YA DA DOSYA AÇIN",
+    ar_yok: "Bu cihazda AR desteklenmiyor (Chrome Beta ve Google Play Services for AR gerekli).",
+    ar_basarisiz: x => `AR başlatılamadı: ${x}`, ar_ariyor: "Zemin aranıyor... tableti yere doğru tutup yavaşça gezdirin",
+    ar_bulundu: "Zemin bulundu ✓ · çekime başladığınız köşeye (S1·A1) dokunun", ar_yeniden_ara: "Zemin aranıyor... köşeye tekrar dokunun",
+    ar_yeniden: "YENİDEN", ar_cik: "ÇIK", ar_kapandi: "AR KAPANDI",
+    ar_anomali: (k, d) => `En güçlü anomali: ${k} · ≈ ${d} · ↶ ↷ ile hizalayın`, ar_anomali_yok: "Yerleştirildi ✓ · belirgin anomali yok · ↶ ↷ ile hizalayın",
+    dil_ad: "TÜRKÇE", a_dil: "Dil / Language / اللغة",
+    deger: "DEĞER", temizle: "TEMİZLE", sira_btn: "SIRA ›", kaydet_csv: "CSV KAYDET", kaydet_g3d: "G3D KAYDET", dosya_ac: "DOSYA AÇ",
+    yuk_az: "YÜKSEKLİK −", yuk_cok: "YÜKSEKLİK +", sifirla: "SIFIRLA",
+    adim_h3: "Adım sayısı (2–120)",
+    adim_bilgi: "Canlı modda her değer ~0,55 sn'de gelir.<br>Örnek: 20 adım ≈ 11 sn, 100 adım ≈ 55 sn bir sıra.<br>Adım değişince ızgara temizlenir.",
+    derin_h3: "Derinlik tahmini", gercek_derin: "Gerçek derinlik biliniyorsa (cm)", kalibre: "KALİBRE ET", kapat: "KAPAT",
+    derin_bilgi: "Yöntem: yarım genişlik kuralı. Anomalinin yarı yüksekliğindeki genişliğe (FWHM) bakılır; küresel cisim için derinlik ≈ 0,65 × FWHM, boru/hat gibi uzun cisim için ≈ 0,5 × FWHM. Cihaz derinlik ölçmez; bu sadece anomali şeklinden yapılan kaba bir tahmindir.",
+    yon_h3: "Yürüyüş yönü (1. sıra)",
+    yon_bilgi: "Tableti yere paralel tutun, <b>üst kenarını</b> 1. sıranın yürüyüş yönüne çevirin. Gladiator'dan, duvardan ve demirden en az 1 m uzak durun.",
+    yon_kaydet: "BU YÖNÜ KAYDET", elle_gir: "Elle gir (derece, 0 = kuzey)", kaydet: "KAYDET", sonraki_sira: "Sonraki sıralar yürüyüşün", yon_sil: "YÖNÜ SİL",
+    ayar_h3: "Ayarlar", a_bos: "Boşluk eşiği (bu ve altı)", a_met: "Metal eşiği (bu ve üstü)", a_adimcm: "Adım aralığı (cm)", a_siracm: "Sıra aralığı (cm)",
+    a_fark: "FARK skalası aralığı (±)", a_filtre: "Sıçrama filtresi (tek nokta)", a_kat: "Derinlik katsayısı", a_tik: "Her adımda tık sesi",
+    a_demo: "Deneme verisi (cihazsız test)", demo_bas: "DEMO BAŞLAT", demo_dur: "DEMO DURDUR", tamam: "TAMAM",
+    a_bilgi: "Gladiator Tablet v18 · CRT Otomasyon<br>Chrome (Android 137+) Web Serial · Bluetooth SPP<br>İnternetsiz çalışma:",
+    baglan: "BAĞLAN", kes: "KES", durdur: "DURDUR",
+    b_adim: n => `ADIM: ${n}`, zikzak: "ZİKZAK", paralel: "PARALEL",
+    b_skala: x => `SKALA: ${x}`, sk_sabit: "SABİT", sk_oto: "OTO", sk_fark: "FARK",
+    b_gor: x => `GÖR: ${x}`, g_izgara: "IZGARA", g_gtr: "GTR", g_3d: "3D", g_yeralti: "YERALTI",
+    b_ses: x => `SES: ${x}`, acik: "AÇIK", kapali: "KAPALI", b_yon: d => `YÖN ${d}°`, yon: "YÖN",
+    zemin: "zemin", k_kuzey: "K", u_cm: "cm", u_m: "m",
+    gtr_sol: R => `← sıra ${R}`, gtr_sag: "sıra 1 →", gtr_adim: "adım 1 →",
+    bas_adim: (a, n, s) => `ADIM ${a}/${n}<span>S:${s}</span>`, bas_cekim: n => `Ç#${n}`, kose: (r, a) => `S${r}·A${a}`,
+    uc_az: "3D için en az 2 sıra × 2 adım gerekli",
+    uc_bilgi: "Yükseklik = sinyal değeri (derinlik değil) · tek parmak: döndür · iki parmak: yakınlaştır",
+    ya_az: "Yeraltı görünümü için en az 2 sıra × 2 adım gerekli",
+    ya_bilgi: k => `Toplar: tahmini derinlik (${k}). Ölçüm değil, anomali şeklinden hesap. Turuncu: artı · mavi: eksi`,
+    ya_yok: "Belirgin anomali bulunamadı (FARK aralığını küçültmeyi deneyin)",
+    kalibre_yok: "kalibre edilmedi", katsayi: k => `katsayı ${k}`, kat_kalibreli: k => `${k} (kalibre)`,
+    y_az: ad => `${ad}: yeterli veri yok.`, y_zayif: (ad, s) => `${ad}: belirgin anomali yok (sapma ${s}).`,
+    y_kenar: ad => `${ad}: anomali kenarda, ölçülemedi (çekimi genişletin).`, y_sig: (ad, mm) => `${ad}: çok sığ (< ${mm}), tek adımdan dar.`,
+    y_tamam: (ad, fw, ar) => `${ad}: anomali genişliği ${fw} → derinlik ${ar}`,
+    y_kenar_not: "kenara taştı, ortalamaya katılmadı", y_doyma: "değer sınırda (0/255), tepe düzleştiği için tahmin derin çıkabilir",
+    not_kenar: "anomali kenara taşıyor, gerçek derinlik daha fazla olabilir", cok_sig: "Çok sığ", anomali_yok: "Belirgin anomali yok",
+    d_sonuc: (r, c, v, ana) => `Sıra ${r}, adım ${c} · değer ${v} · Tahmini derinlik: ${ana}`,
+    yon_sira: cm => `Sıra boyunca (adım ${cm} cm)`, yon_aras: cm => `Sıralar arası (${cm} cm)`,
+    d_zemin: (z, k) => `Zemin: çekim zemini <b>${z}</b> · derinlik katsayısı: <b>${k}</b>`, d_yon: y => `Yürüyüş yönü: ${y}`,
+    d_lejant: "Kalın çizgi: zemin · kesikli: yarı yükseklik · sarı: anomali genişliği",
+    p_sira: "Sıra boyunca", p_aras: "Sıralar arası",
+    g3d_sablon: "G3D kaydetmek için önce bir kez GTR programının kaydettiği herhangi bir .g3d dosyasını 'DOSYA AÇ' ile açın.\nBaşlık şablonu oradan alınır (sadece bu tablette saklanır).",
+    g3d_yok: "KAYDEDİLECEK TAM SIRA YOK", g3d_ok: (R, A) => `G3D KAYDEDİLDİ: ${R} sıra × ${A} adım`,
+    csv_bos: "CSV boş.", csv_sutun: "CSV sütunları tanınmadı.\nBeklenen: sira, adim, deger (ve varsa ekran_sutun).",
+    csv_veri_yok: "CSV'de okunabilir veri yok.", csv_ok: (R, A) => `CSV AÇILDI: ${R} sıra × ${A} adım`,
+    g3d_tanimsiz: "Bu dosya tanınan bir GTR .g3d dosyası değil.",
+    g3d_acildi: (R, A, z, k) => `AÇILDI: ${R}×${A} · ${z}${k}`, enterp: "enterpolasyon geri çevrildi",
+    serial_yok: "Bu tarayıcı Web Serial desteklemiyor.\nAndroid'de Chrome (sürüm 137+) kullanın ve sayfayı https adresinden açın.",
+    baglanamadi: "BAĞLANAMADI", baglandi: "BAĞLANDI · MAVİ TUŞA BAS", yeniden: n => `YENİDEN BAĞLANIYOR... (${n})`,
+    tekrar_baglandi: "TEKRAR BAĞLANDI · ÇEKİM DEVAM", koptu: "BAĞLANTI KOPTU", cekim_basladi: n => `ÇEKİM #${n} BAŞLADI`,
+    kaydedildi: ad => `KAYDEDİLDİ: ${ad}`, sil: "SİL", tus_aralik: "2–120 arası",
+    kal_cm_gir: "Gerçek derinliği cm olarak girin (ör. 130).",
+    kal_hesap_yok: "Bu noktada derinlik hesaplanamadı. Belirgin anomalinin en yüksek (ya da en düşük) karesine dokunun.",
+    kal_uc: k => `Hesaplanan katsayı (${k}) çok uç. Adım ve sıra aralığı ayarlarını kontrol edin.`,
+    kal_ok: k => `KALİBRE EDİLDİ · KATSAYI ${k}`, kat_sifir: "DERİNLİK KATSAYISI SIFIRLANDI",
+    solunda: "SOLUNDA", saginda: "SAĞINDA", pusula_bekle: "pusula bekleniyor...", pusula_yok: "pusula yok · elle girin",
+    pusula_okunamadi: "Pusula okunamadı. Dereceyi elle girin (telefon pusulasından bakabilirsiniz).",
+    derece_gir: "0-359 arası derece girin (0 = kuzey, 90 = doğu).", m_yon: y => `YÖN: ${y}`,
+    cd_kontrol: "kontrol ediliyor...", cd_yok: "desteklenmiyor", cd_hazir: "HAZIR ✓ (sayfa tablete kaydedildi)", cd_hata: x => `HATA: ${x}`,
+    yonAd: ["Kuzey", "Kuzeydoğu", "Doğu", "Güneydoğu", "Güney", "Güneybatı", "Batı", "Kuzeybatı"],
+  },
+  en: {
+    a_siraduz: "Row correction (baseline drift)",
+    g_hacim: "VOLUME", b_dilim: x => `SLICE: ${x}`, dilim_tumu: "ALL", b_esik: x => `THRESH %${x}`,
+    ha_az: "Volume view needs at least 3 rows × 3 steps",
+    ha_yok: "No clear trace (try lowering the THRESHOLD)",
+    ha_bilgi: (k, en) => `Estimated depth (${k}), not a measurement · red: positive · blue: negative${en ? " · strongest: " + en : ""}`,
+    ha_kucuk: "Small scan: deep layers are unreliable (at least 10 rows × 15 steps recommended)",
+    dipol_uyari: (p, n) => `DIPOLE: ${p} (+) next to ${n} (−) · NOT A VOID, MAY BE IRON`,
+    d_dipol: "Dipole: strong positive and negative side by side next to this point. This is not a void; most likely the two poles of an iron object.",
+    ar_btn: "AR", ar_veri_yok: "SCAN FIRST OR OPEN A FILE FOR AR",
+    ar_yok: "AR is not supported on this device (Chrome Beta and Google Play Services for AR are required).",
+    ar_basarisiz: x => `AR could not start: ${x}`, ar_ariyor: "Searching for ground... point the tablet at the ground and move it slowly",
+    ar_bulundu: "Ground found ✓ · tap the corner where the scan started (R1·S1)", ar_yeniden_ara: "Searching for ground... tap the corner again",
+    ar_yeniden: "AGAIN", ar_cik: "EXIT", ar_kapandi: "AR CLOSED",
+    ar_anomali: (k, d) => `Strongest anomaly: ${k} · ≈ ${d} · align with ↶ ↷`, ar_anomali_yok: "Placed ✓ · no clear anomaly · align with ↶ ↷",
+    dil_ad: "ENGLISH",
+    deger: "VALUE", temizle: "CLEAR", sira_btn: "ROW ›", kaydet_csv: "SAVE CSV", kaydet_g3d: "SAVE G3D", dosya_ac: "OPEN FILE",
+    yuk_az: "HEIGHT −", yuk_cok: "HEIGHT +", sifirla: "RESET",
+    adim_h3: "Number of steps (2–120)",
+    adim_bilgi: "In live mode each value arrives every ~0.55 s.<br>Example: 20 steps ≈ 11 s, 100 steps ≈ 55 s per row.<br>Changing the step count clears the grid.",
+    derin_h3: "Depth estimate", gercek_derin: "Real depth if known (cm)", kalibre: "CALIBRATE", kapat: "CLOSE",
+    derin_bilgi: "Method: half-width rule. The width of the anomaly at half its height (FWHM) is used; for a compact object depth ≈ 0.65 × FWHM, for a long object such as a pipe ≈ 0.5 × FWHM. The device does not measure depth; this is only a rough estimate from the anomaly shape.",
+    yon_h3: "Walking direction (row 1)",
+    yon_bilgi: "Hold the tablet parallel to the ground and point its <b>top edge</b> in the walking direction of row 1. Stay at least 1 m away from the Gladiator, walls and iron.",
+    yon_kaydet: "SAVE THIS DIRECTION", elle_gir: "Enter manually (degrees, 0 = north)", kaydet: "SAVE", sonraki_sira: "Next rows are", yon_sil: "DELETE DIRECTION",
+    ayar_h3: "Settings", a_bos: "Void threshold (this and below)", a_met: "Metal threshold (this and above)", a_adimcm: "Step spacing (cm)", a_siracm: "Row spacing (cm)",
+    a_fark: "DIFF scale range (±)", a_filtre: "Spike filter (single point)", a_kat: "Depth factor", a_tik: "Click sound on each step",
+    a_demo: "Demo data (test without device)", demo_bas: "START DEMO", demo_dur: "STOP DEMO", tamam: "OK",
+    a_bilgi: "Gladiator Tablet v18 · CRT Otomasyon<br>Chrome (Android 137+) Web Serial · Bluetooth SPP<br>Offline mode:",
+    baglan: "CONNECT", kes: "DISCONNECT", durdur: "STOP",
+    b_adim: n => `STEPS: ${n}`, zikzak: "ZIGZAG", paralel: "PARALLEL",
+    b_skala: x => `SCALE: ${x}`, sk_sabit: "FIXED", sk_oto: "AUTO", sk_fark: "DIFF",
+    b_gor: x => `VIEW: ${x}`, g_izgara: "GRID", g_gtr: "GTR", g_3d: "3D", g_yeralti: "DEPTH",
+    b_ses: x => `SOUND: ${x}`, acik: "ON", kapali: "OFF", b_yon: d => `DIR ${d}°`, yon: "DIR",
+    zemin: "baseline", k_kuzey: "N", u_cm: "cm", u_m: "m",
+    gtr_sol: R => `← row ${R}`, gtr_sag: "row 1 →", gtr_adim: "step 1 →",
+    bas_adim: (a, n, s) => `STEP ${a}/${n}<span>R:${s}</span>`, bas_cekim: n => `#${n}`, kose: (r, a) => `R${r}·S${a}`,
+    uc_az: "3D needs at least 2 rows × 2 steps",
+    uc_bilgi: "Height = signal value (not depth) · one finger: rotate · two fingers: zoom",
+    ya_az: "Underground view needs at least 2 rows × 2 steps",
+    ya_bilgi: k => `Balls: estimated depth (${k}). Not a measurement, calculated from the anomaly shape. Orange: positive · blue: negative`,
+    ya_yok: "No clear anomaly found (try reducing the DIFF range)",
+    kalibre_yok: "not calibrated", katsayi: k => `factor ${k}`, kat_kalibreli: k => `${k} (calibrated)`,
+    y_az: ad => `${ad}: not enough data.`, y_zayif: (ad, s) => `${ad}: no clear anomaly (deviation ${s}).`,
+    y_kenar: ad => `${ad}: anomaly at the edge, could not be measured (widen the scan).`, y_sig: (ad, mm) => `${ad}: very shallow (< ${mm}), narrower than one step.`,
+    y_tamam: (ad, fw, ar) => `${ad}: anomaly width ${fw} → depth ${ar}`,
+    y_kenar_not: "reaches the edge, excluded from the average", y_doyma: "value at the limit (0/255), the peak is flattened so the estimate may be too deep",
+    not_kenar: "anomaly reaches the edge, the real depth may be greater", cok_sig: "Very shallow", anomali_yok: "No clear anomaly",
+    d_sonuc: (r, c, v, ana) => `Row ${r}, step ${c} · value ${v} · Estimated depth: ${ana}`,
+    yon_sira: cm => `Along the row (step ${cm} cm)`, yon_aras: cm => `Across rows (${cm} cm)`,
+    d_zemin: (z, k) => `Baseline: scan baseline <b>${z}</b> · depth factor: <b>${k}</b>`, d_yon: y => `Walking direction: ${y}`,
+    d_lejant: "Thick line: baseline · dashed: half height · yellow: anomaly width",
+    p_sira: "Along the row", p_aras: "Across rows",
+    g3d_sablon: "To save G3D, first open any .g3d file saved by the GTR program once with 'OPEN FILE'.\nThe header template is taken from it (stored only on this tablet).",
+    g3d_yok: "NO COMPLETE ROW TO SAVE", g3d_ok: (R, A) => `G3D SAVED: ${R} rows × ${A} steps`,
+    csv_bos: "The CSV is empty.", csv_sutun: "CSV columns not recognized.\nExpected: sira, adim, deger (and ekran_sutun if present).",
+    csv_veri_yok: "No readable data in the CSV.", csv_ok: (R, A) => `CSV OPENED: ${R} rows × ${A} steps`,
+    g3d_tanimsiz: "This file is not a recognized GTR .g3d file.",
+    g3d_acildi: (R, A, z, k) => `OPENED: ${R}×${A} · ${z}${k}`, enterp: "interpolation reversed",
+    serial_yok: "This browser does not support Web Serial.\nOn Android use Chrome (version 137+) and open the page from an https address.",
+    baglanamadi: "CONNECTION FAILED", baglandi: "CONNECTED · PRESS THE BLUE BUTTON", yeniden: n => `RECONNECTING... (${n})`,
+    tekrar_baglandi: "RECONNECTED · SCAN CONTINUES", koptu: "CONNECTION LOST", cekim_basladi: n => `SCAN #${n} STARTED`,
+    kaydedildi: ad => `SAVED: ${ad}`, sil: "DEL", tus_aralik: "2–120 only",
+    kal_cm_gir: "Enter the real depth in cm (e.g. 130).",
+    kal_hesap_yok: "Depth could not be calculated at this point. Tap the highest (or lowest) square of the clear anomaly.",
+    kal_uc: k => `The calculated factor (${k}) is too extreme. Check the step and row spacing settings.`,
+    kal_ok: k => `CALIBRATED · FACTOR ${k}`, kat_sifir: "DEPTH FACTOR RESET",
+    solunda: "ON THE LEFT", saginda: "ON THE RIGHT", pusula_bekle: "waiting for compass...", pusula_yok: "no compass · enter manually",
+    pusula_okunamadi: "The compass could not be read. Enter the degree manually (you can check a phone compass).",
+    derece_gir: "Enter a degree between 0-359 (0 = north, 90 = east).", m_yon: y => `DIRECTION: ${y}`,
+    cd_kontrol: "checking...", cd_yok: "not supported", cd_hazir: "READY ✓ (page saved on the tablet)", cd_hata: x => `ERROR: ${x}`,
+    yonAd: ["North", "Northeast", "East", "Southeast", "South", "Southwest", "West", "Northwest"],
+  },
+  ar: {
+    a_siraduz: "تصحيح الصفوف (انحراف خط الأساس)",
+    g_hacim: "حجم", b_dilim: x => `شريحة: ${x}`, dilim_tumu: "الكل", b_esik: x => `العتبة %${x}`,
+    ha_az: "عرض الحجم يحتاج 3 صفوف × 3 خطوات على الأقل",
+    ha_yok: "لا يوجد أثر واضح (جرّب خفض العتبة)",
+    ha_bilgi: (k, en) => `عمق تقديري (${k})، ليس قياسًا · الأحمر: موجب · الأزرق: سالب${en ? " · الأقوى: " + en : ""}`,
+    ha_kucuk: "مسح صغير: الطبقات العميقة غير موثوقة (يُنصح بـ 10 صفوف × 15 خطوة على الأقل)",
+    dipol_uyari: (p, n) => `ثنائي قطب: ${p} (+) بجانب ${n} (−) · ليس فراغًا، قد يكون حديدًا`,
+    d_dipol: "ثنائي قطب: قيمة موجبة قوية وأخرى سالبة قوية متجاورتان قرب هذه النقطة. هذا ليس فراغًا، بل على الأرجح قطبا جسم حديدي.",
+    ar_btn: "AR", ar_veri_yok: "قم بالمسح أولاً أو افتح ملفًا لاستخدام AR",
+    ar_yok: "الواقع المعزز غير مدعوم على هذا الجهاز (يلزم Chrome Beta و Google Play Services for AR).",
+    ar_basarisiz: x => `تعذّر تشغيل الواقع المعزز: ${x}`, ar_ariyor: "جارٍ البحث عن الأرض... وجّه الجهاز نحو الأرض وحرّكه ببطء",
+    ar_bulundu: "تم العثور على الأرض ✓ · اضغط على الزاوية التي بدأ منها المسح (ص1·خ1)", ar_yeniden_ara: "جارٍ البحث عن الأرض... اضغط على الزاوية مرة أخرى",
+    ar_yeniden: "من جديد", ar_cik: "خروج", ar_kapandi: "تم إغلاق الواقع المعزز",
+    ar_anomali: (k, d) => `أقوى شذوذ: ${k} · ≈ ${d} · اضبط الاتجاه بـ ↶ ↷`, ar_anomali_yok: "تم الوضع ✓ · لا يوجد شذوذ واضح · اضبط الاتجاه بـ ↶ ↷",
+    dil_ad: "العربية",
+    deger: "القيمة", temizle: "مسح", sira_btn: "صف ›", kaydet_csv: "حفظ CSV", kaydet_g3d: "حفظ G3D", dosya_ac: "فتح ملف",
+    yuk_az: "الارتفاع −", yuk_cok: "الارتفاع +", sifirla: "إعادة ضبط",
+    adim_h3: "عدد الخطوات (2–120)",
+    adim_bilgi: "في الوضع المباشر تصل كل قيمة كل ~0,55 ثانية.<br>مثال: 20 خطوة ≈ 11 ثانية، 100 خطوة ≈ 55 ثانية للصف الواحد.<br>تغيير عدد الخطوات يمسح الشبكة.",
+    derin_h3: "تقدير العمق", gercek_derin: "العمق الحقيقي إن كان معروفًا (سم)", kalibre: "معايرة", kapat: "إغلاق",
+    derin_bilgi: "الطريقة: قاعدة نصف العرض. يُقاس عرض الشذوذ عند نصف ارتفاعه (FWHM)؛ للجسم الكروي العمق ≈ 0,65 × FWHM، وللجسم الطويل كالأنبوب ≈ 0,5 × FWHM. الجهاز لا يقيس العمق؛ هذا مجرد تقدير تقريبي من شكل الشذوذ.",
+    yon_h3: "اتجاه المشي (الصف 1)",
+    yon_bilgi: "أمسك الجهاز اللوحي موازيًا للأرض ووجّه <b>حافته العلوية</b> باتجاه المشي في الصف 1. ابتعد مسافة 1 م على الأقل عن جهاز Gladiator والجدران والحديد.",
+    yon_kaydet: "حفظ هذا الاتجاه", elle_gir: "إدخال يدوي (درجة، 0 = الشمال)", kaydet: "حفظ", sonraki_sira: "الصفوف التالية", yon_sil: "حذف الاتجاه",
+    ayar_h3: "الإعدادات", a_bos: "عتبة الفراغ (هذه القيمة وما دونها)", a_met: "عتبة المعدن (هذه القيمة وما فوقها)", a_adimcm: "المسافة بين الخطوات (سم)", a_siracm: "المسافة بين الصفوف (سم)",
+    a_fark: "نطاق مقياس الفرق (±)", a_filtre: "مرشح القفزات (نقطة واحدة)", a_kat: "معامل العمق", a_tik: "صوت نقرة في كل خطوة",
+    a_demo: "بيانات تجريبية (اختبار بدون جهاز)", demo_bas: "بدء التجربة", demo_dur: "إيقاف التجربة", tamam: "موافق",
+    a_bilgi: "Gladiator Tablet v18 · CRT Otomasyon<br>Chrome (Android 137+) Web Serial · Bluetooth SPP<br>العمل بدون إنترنت:",
+    baglan: "اتصال", kes: "قطع الاتصال", durdur: "إيقاف",
+    b_adim: n => `الخطوات: ${n}`, zikzak: "متعرج", paralel: "متوازي",
+    b_skala: x => `المقياس: ${x}`, sk_sabit: "ثابت", sk_oto: "تلقائي", sk_fark: "فرق",
+    b_gor: x => `العرض: ${x}`, g_izgara: "شبكة", g_gtr: "GTR", g_3d: "ثلاثي الأبعاد", g_yeralti: "تحت الأرض",
+    b_ses: x => `الصوت: ${x}`, acik: "تشغيل", kapali: "إيقاف", b_yon: d => `الاتجاه ${d}°`, yon: "الاتجاه",
+    zemin: "خط الأساس", k_kuzey: "ش", u_cm: "سم", u_m: "م",
+    gtr_sol: R => `← صف ${R}`, gtr_sag: "صف 1 →", gtr_adim: "خطوة 1 →",
+    bas_adim: (a, n, s) => `خطوة ${a}/${n}<span>ص:${s}</span>`, bas_cekim: n => `م#${n}`, kose: (r, a) => `ص${r}·خ${a}`,
+    uc_az: "العرض ثلاثي الأبعاد يحتاج صفين × خطوتين على الأقل",
+    uc_bilgi: "الارتفاع = قيمة الإشارة (وليس العمق) · إصبع واحد: تدوير · إصبعان: تكبير",
+    ya_az: "عرض ما تحت الأرض يحتاج صفين × خطوتين على الأقل",
+    ya_bilgi: k => `الكرات: العمق التقديري (${k}). ليس قياسًا بل حسابًا من شكل الشذوذ. البرتقالي: موجب · الأزرق: سالب`,
+    ya_yok: "لم يُعثر على شذوذ واضح (جرّب تصغير نطاق الفرق)",
+    kalibre_yok: "غير معاير", katsayi: k => `المعامل ${k}`, kat_kalibreli: k => `${k} (معاير)`,
+    y_az: ad => `${ad}: لا توجد بيانات كافية.`, y_zayif: (ad, s) => `${ad}: لا يوجد شذوذ واضح (الانحراف ${s}).`,
+    y_kenar: ad => `${ad}: الشذوذ عند الحافة، تعذّر القياس (وسّع المسح).`, y_sig: (ad, mm) => `${ad}: ضحل جدًا (< ${mm})، أضيق من خطوة واحدة.`,
+    y_tamam: (ad, fw, ar) => `${ad}: عرض الشذوذ ${fw} ← العمق ${ar}`,
+    y_kenar_not: "يمتد إلى الحافة، لم يُحتسب في المتوسط", y_doyma: "القيمة عند الحد (0/255)، القمة مسطّحة لذا قد يظهر التقدير أعمق",
+    not_kenar: "الشذوذ يمتد إلى الحافة، قد يكون العمق الحقيقي أكبر", cok_sig: "ضحل جدًا", anomali_yok: "لا يوجد شذوذ واضح",
+    d_sonuc: (r, c, v, ana) => `الصف ${r}، الخطوة ${c} · القيمة ${v} · العمق التقديري: ${ana}`,
+    yon_sira: cm => `على طول الصف (خطوة ${cm} سم)`, yon_aras: cm => `بين الصفوف (${cm} سم)`,
+    d_zemin: (z, k) => `الأساس: خط أساس المسح <b>${z}</b> · معامل العمق: <b>${k}</b>`, d_yon: y => `اتجاه المشي: ${y}`,
+    d_lejant: "الخط السميك: خط الأساس · المتقطع: نصف الارتفاع · الأصفر: عرض الشذوذ",
+    p_sira: "على طول الصف", p_aras: "بين الصفوف",
+    g3d_sablon: "لحفظ G3D افتح أولاً مرة واحدة أي ملف .g3d محفوظ من برنامج GTR عبر 'فتح ملف'.\nيُؤخذ قالب الترويسة منه (يُحفظ على هذا الجهاز فقط).",
+    g3d_yok: "لا يوجد صف كامل للحفظ", g3d_ok: (R, A) => `تم حفظ G3D: ${R} صف × ${A} خطوة`,
+    csv_bos: "ملف CSV فارغ.", csv_sutun: "لم يتم التعرف على أعمدة CSV.\nالمتوقع: sira, adim, deger (و ekran_sutun إن وُجد).",
+    csv_veri_yok: "لا توجد بيانات قابلة للقراءة في ملف CSV.", csv_ok: (R, A) => `تم فتح CSV: ${R} صف × ${A} خطوة`,
+    g3d_tanimsiz: "هذا الملف ليس ملف GTR .g3d معروفًا.",
+    g3d_acildi: (R, A, z, k) => `تم الفتح: ${R}×${A} · ${z}${k}`, enterp: "تم عكس الاستيفاء",
+    serial_yok: "هذا المتصفح لا يدعم Web Serial.\nعلى أندرويد استخدم Chrome (الإصدار 137 أو أحدث) وافتح الصفحة من عنوان https.",
+    baglanamadi: "تعذّر الاتصال", baglandi: "تم الاتصال · اضغط الزر الأزرق", yeniden: n => `جارٍ إعادة الاتصال... (${n})`,
+    tekrar_baglandi: "أُعيد الاتصال · المسح مستمر", koptu: "انقطع الاتصال", cekim_basladi: n => `بدأ المسح #${n}`,
+    kaydedildi: ad => `تم الحفظ: ${ad}`, sil: "حذف", tus_aralik: "بين 2 و 120",
+    kal_cm_gir: "أدخل العمق الحقيقي بالسنتيمتر (مثلاً 130).",
+    kal_hesap_yok: "تعذّر حساب العمق عند هذه النقطة. اضغط على أعلى (أو أدنى) مربع في الشذوذ الواضح.",
+    kal_uc: k => `المعامل المحسوب (${k}) متطرف جدًا. تحقق من إعدادات المسافة بين الخطوات والصفوف.`,
+    kal_ok: k => `تمت المعايرة · المعامل ${k}`, kat_sifir: "تمت إعادة ضبط معامل العمق",
+    solunda: "على اليسار", saginda: "على اليمين", pusula_bekle: "بانتظار البوصلة...", pusula_yok: "لا توجد بوصلة · أدخل يدويًا",
+    pusula_okunamadi: "تعذّرت قراءة البوصلة. أدخل الدرجة يدويًا (يمكنك الاستعانة ببوصلة الهاتف).",
+    derece_gir: "أدخل درجة بين 0 و 359 (0 = الشمال، 90 = الشرق).", m_yon: y => `الاتجاه: ${y}`,
+    cd_kontrol: "جارٍ التحقق...", cd_yok: "غير مدعوم", cd_hazir: "جاهز ✓ (تم حفظ الصفحة على الجهاز)", cd_hata: x => `خطأ: ${x}`,
+    yonAd: ["شمال", "شمال شرق", "شرق", "جنوب شرق", "جنوب", "جنوب غرب", "غرب", "شمال غرب"],
+  },
+};
+const AR_RAKAM = "٠١٢٣٤٥٦٧٨٩";
+// Arapcada rakamlari cevir (HTML etiketlerinin icine dokunmaz: renk kodlari bozulmasin)
+function rk(s) {
+  s = String(s);
+  if (S.dil !== "ar") return s;
+  return s.replace(/<[^>]*>|[^<]+/g, p => p[0] === "<" ? p : p.replace(/(\d)[.,](\d)/g, "$1٫$2").replace(/\d/g, d => AR_RAKAM[d]));
+}
+function t(k, ...a) {
+  const d = DIL[S.dil] || DIL.tr;
+  let s = d[k] !== undefined ? d[k] : (DIL.tr[k] !== undefined ? DIL.tr[k] : k);
+  if (typeof s === "function") s = s(...a);
+  return rk(s);
+}
+// ondalik: Turkce/Arapca virgul, Ingilizce nokta
+function dec(x, n) { const s = Number(x).toFixed(n); return S.dil === "en" ? s : s.replace(".", ","); }
+function tusEtiket(k) { return k === "SİL" ? t("sil") : k === "TAMAM" ? t("tamam") : rk(k); }
+let cdDurum = ["cd_kontrol", "", ""];
+function cdYaz() { const e = document.getElementById("cevrimdisi"); if (!e) return; e.textContent = t(cdDurum[0], cdDurum[1]); e.style.color = cdDurum[2]; }
+function dilUygula() {
+  const kok = document.documentElement;
+  kok.lang = S.dil; kok.dir = S.dil === "ar" ? "rtl" : "ltr";
+  document.querySelectorAll("[data-i18n]").forEach(e => { e.innerHTML = t(e.dataset.i18n); });
+  document.querySelectorAll("#tuslar .tus").forEach(b => { b.textContent = tusEtiket(b.dataset.k); });
+  document.getElementById("aDil").textContent = t("dil_ad");
+  document.getElementById("bBaglan").textContent = bagli ? t("kes") : (yenidenTimer ? t("durdur") : t("baglan"));
+  document.getElementById("aDemo").textContent = demoTimer ? t("demo_dur") : t("demo_bas");
+  document.getElementById("ySol").textContent = YON.sol ? t("solunda") : t("saginda");
+  cdYaz(); butonlar(); baslikGuncelle(); hepsiniBoyutla();
+}
+
+let secim = null;          // derinlik icin secilen hucre {r, c}
+let duzen = null;          // son cizimin yerlesimi (dokunma -> hucre)
+function ayarKaydet() {
+  try { localStorage.setItem("gladiator_ayar", JSON.stringify(S)); } catch (e) {}
+}
+
+let siralar = [[]];      // cekimin tum siralari: siralar[r][adim] = deger (gelis sirasina gore)
+let grafik = [];         // son degerler
+const GR_N = 300;
+let cekimNo = 0, sonDeger = -1, toplam = 0, sayi = 0;
+let bosVar = false, metalVar = false;
+let bagli = false, port = null, okuyucu = null, demoTimer = null;
+
+// ======================= RENK =======================
+function ara(a, b, t) { return [0,1,2].map(i => Math.round(a[i] + (b[i] - a[i]) * t)); }
+function renkSabit(v) {
+  v = Math.max(0, Math.min(255, v));
+  if (v < 75)  return ara([0,0,140],   [0,200,255], v / 75);
+  if (v < 150) return ara([0,200,255], [0,210,0],   (v - 75) / 75);
+  if (v < 200) return ara([0,210,0],   [255,230,0], (v - 150) / 50);
+  return             ara([255,230,0],  [230,0,0],   (v - 200) / 55);
+}
+// GTR renk skalasi (ev1/ev2 cekimi GTR ekrani ile karsilastirilarak)
+const GTR_DURAK = [[0,[40,90,230]],[60,[60,160,240]],[105,[0,220,235]],[150,[0,205,90]],[238,[0,195,0]],[249,[245,225,0]],[255,[245,150,0]]];
+function renkGtr(v) {
+  v = Math.max(0, Math.min(255, v));
+  for (let i = 1; i < GTR_DURAK.length; i++) {
+    const [v1, c1] = GTR_DURAK[i - 1], [v2, c2] = GTR_DURAK[i];
+    if (v <= v2) return ara(c1, c2, (v - v1) / (v2 - v1));
+  }
+  return GTR_DURAK[GTR_DURAK.length - 1][1];
+}
+function palet(v) { return S.gtrGorunum ? renkGtr(v) : renkSabit(v); }
+// FARK skalasi: zeminin altı mavi, zemin yesil, ustu sari/kirmizi
+const FARK_DURAK = [[-1, [30, 60, 220]], [-0.5, [0, 190, 235]], [0, [0, 185, 80]], [0.5, [250, 225, 0]], [1, [230, 30, 0]]];
+function renkFark(d) {
+  const t = Math.max(-1, Math.min(1, d / S.farkAralik));
+  for (let i = 1; i < FARK_DURAK.length; i++) {
+    const [t1, c1] = FARK_DURAK[i - 1], [t2, c2] = FARK_DURAK[i];
+    if (t <= t2) return ara(c1, c2, (t - t1) / (t2 - t1));
+  }
+  return FARK_DURAK[FARK_DURAK.length - 1][1];
+}
+function renkDizi(v) {
+  if (S.skala === "fark" && zeminSay > 3) return renkFark(v - zemin);
+  if (S.skala === "oto" && zeminSay > 3) {
+    let v2 = 150 + (v - zemin) * 1.5;
+    if (v <= S.bosEsik) v2 = 0;
+    if (v >= S.metEsik) v2 = 255;
+    return palet(v2);
+  }
+  return palet(v);
+}
+const renk = v => { const c = renkDizi(v); return `rgb(${c[0]},${c[1]},${c[2]})`; };
+
+// ======================= SES (WebAudio) =======================
+let ac = null, sesMesgulBitis = 0;
+function sesHazirla() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } if (ac && ac.state === "suspended") ac.resume(); }
+function bip(frek, sure, bas, tip = "square", vol = 0.25) {
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = tip; o.frequency.value = frek;
+  g.gain.setValueAtTime(0, bas);
+  g.gain.linearRampToValueAtTime(vol, bas + 0.005);
+  g.gain.setValueAtTime(vol, bas + sure - 0.01);
+  g.gain.linearRampToValueAtTime(0, bas + sure);
+  o.connect(g).connect(ac.destination);
+  o.start(bas); o.stop(bas + sure + 0.02);
+}
+// desen: [frek, sure_ms, bosluk_ms] ...
+const DESEN = {
+  tik:    [[1800, 18, 0]],
+  sira:   [[880, 250, 120], [880, 250, 0]],
+  bosluk: [[200, 420, 250], [200, 420, 250], [200, 420, 0]],
+  metal:  [[2600, 60, 45], [2600, 60, 45], [2600, 60, 45], [2600, 60, 45], [2600, 60, 45], [2600, 60, 0]],
+  basla:  [[1200, 100, 80], [1600, 120, 0]],
+};
+function sesCal(ad, oncelikli) {
+  if (!S.ses || !ac) return;
+  const simdi = ac.currentTime;
+  if (!oncelikli && simdi < sesMesgulBitis) return;   // onemli ses calarken tik atlanir
+  let t = simdi + 0.01;
+  const tip = ad === "bosluk" ? "sine" : "square";
+  for (const [f, s, b] of DESEN[ad]) { bip(f, s / 1000, t, tip, ad === "bosluk" ? 0.5 : 0.25); t += (s + b) / 1000; }
+  if (oncelikli) sesMesgulBitis = t;
+}
+
+// ======================= EKRAN KILIDI =======================
+let wakeLock = null;
+async function ekranAcikTut() {
+  try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && (bagli || demoTimer)) ekranAcikTut(); });
+
+// ======================= CIZIM =======================
+const cG = document.getElementById("cGraf"), cI = document.getElementById("cIzg");
+const gG = cG.getContext("2d"), gI = cI.getContext("2d");
+function boyutla(c, g) {
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  g.setTransform(d, 0, 0, d, 0, 0);
+  return [r.width, r.height];
+}
+let GW = 0, GH = 0, IW = 0, IH = 0;
+function hepsiniBoyutla() { [GW, GH] = boyutla(cG, gG); [IW, IH] = boyutla(cI, gI); grafikCiz(); izgaraCiz(); }
+window.addEventListener("resize", () => setTimeout(hepsiniBoyutla, 100));
+
+// ======================= SICRAMA FILTRESI + ZEMIN =======================
+// Sicrama: sira icindeki komsularindan 60'tan fazla farkli olan TEK nokta
+// (iki komsu varsa onlar birbirine yakin olmali). Gercek bir cisim en az 2-3 adima yayilir;
+// tek noktalik sert dusus/yukselis sonda hareketi hatasidir (sira basi/sonu, kaldirma, donme).
+// Filtre aciksa: izgarada gri + X, zemin/3D/derinlik hesabinda komsularin ortalamasi kullanilir.
+const SICRAMA_FARK = 60;
+let temizSir = [[]], sicrama = [[]], zemin = 150, zeminSay = 0;
+const medyanAl = d => { if (!d.length) return 150; const b = d.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+function veriYenile() {
+  temizSir = []; sicrama = [];
+  const hepsi = [];
+  // komsular zemine yakin olmali: komsu da zeminden uzaklasiyorsa bu bir egim (gercek anomali), sicrama degil
+  const z0 = medyanAl(siralar.flat());
+  for (const sira of siralar) {
+    const t = sira.slice(), f = sira.map(() => false);
+    if (S.filtre) for (let a = 0; a < sira.length; a++) {
+      const v = sira[a];
+      const kom = [sira[a - 1], sira[a + 1]].filter(k => k !== undefined);
+      if (!kom.length) continue;
+      const uyumlu = (kom.length < 2 || Math.abs(kom[0] - kom[1]) < 40) && kom.every(k => Math.abs(k - z0) < 25);
+      if (uyumlu && kom.every(k => Math.abs(k - v) > SICRAMA_FARK)) {
+        f[a] = true; t[a] = Math.round(kom.reduce((s, k) => s + k, 0) / kom.length);
+      }
+    }
+    sira.forEach((v, a) => { if (!f[a]) hepsi.push(v); });
+    temizSir.push(t); sicrama.push(f);
+  }
+  // v15: SIRA DUZELTMESI. Her sira kendi ortancasina gore hizalanir (cihaz sifir kaymasi, sira basi etkisi temizlenir).
+  // Not: butun sira boyunca uzanan bir iz (sira yonunde boru vb.) de silinir. Dosyaya ham deger kaydedilir.
+  if (S.siraDuz && hepsi.length) {
+    const gz = medyanAl(hepsi);
+    hepsi.length = 0;
+    temizSir.forEach((t, r) => {
+      const iyi = t.filter((v, a) => v !== undefined && !sicrama[r][a]);
+      if (iyi.length >= 3) { const mr = medyanAl(iyi); for (let a = 0; a < t.length; a++) if (t[a] !== undefined) t[a] = Math.round(t[a] - mr + gz); }
+      t.forEach((v, a) => { if (v !== undefined && !sicrama[r][a]) hepsi.push(v); });
+    });
+  }
+  zeminSay = hepsi.length;
+  if (zeminSay) { hepsi.sort((x, y) => x - y); const m = zeminSay >> 1; zemin = zeminSay % 2 ? hepsi[m] : (hepsi[m - 1] + hepsi[m]) / 2; }
+}
+// X isareti (sicrama hucresi)
+function sicramaCiz(g, x, y, w, h) {
+  g.fillStyle = "#3a4656"; g.fillRect(x, y, Math.ceil(w), Math.ceil(h));
+  g.strokeStyle = "#c8d4e0"; g.lineWidth = 2; g.beginPath();
+  g.moveTo(x + 4, y + 4); g.lineTo(x + w - 4, y + h - 4); g.moveTo(x + w - 4, y + 4); g.lineTo(x + 4, y + h - 4); g.stroke(); g.lineWidth = 1;
+}
+
+// ======================= YON / KUZEY OKU =======================
+// YON.deg: 1. siranin yuruyus yonu (0 = kuzey, saat yonunde). YON.sol: sonraki siralar yuruyusun solunda mi.
+const YON = (() => { try { return Object.assign({ deg: null, sol: true }, JSON.parse(localStorage.getItem("gladiator_yon") || "{}")); } catch (e) { return { deg: null, sol: true }; } })();
+function yonKaydet() { try { localStorage.setItem("gladiator_yon", JSON.stringify(YON)); } catch (e) {} }
+function yonYazi(d) { d = ((d % 360) + 360) % 360; const ad = (DIL[S.dil] || DIL.tr).yonAd; return rk(Math.round(d) + "° (" + ad[Math.round(d / 45) % 8] + ")"); }
+// kuzeyin yuruyuse gore bilesenleri: [ileri, sol]
+function kuzeyFL() { const h = YON.deg * Math.PI / 180; return [Math.cos(h), Math.sin(h)]; }
+// ekranda kuzey oku: (dx, dy) ekran yonu (y asagi)
+function okCiz(g, cx, cy, dx, dy) {
+  const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+  g.save();
+  g.fillStyle = "rgba(10,18,32,.85)"; g.beginPath(); g.arc(cx, cy, 30, 0, 7); g.fill();
+  g.strokeStyle = "#6f8ba3"; g.lineWidth = 1; g.stroke();
+  const ux = cx + dx * 16, uy = cy + dy * 16;
+  g.strokeStyle = "#e0555f"; g.fillStyle = "#e0555f"; g.lineWidth = 4;
+  g.beginPath(); g.moveTo(cx - dx * 20, cy - dy * 20); g.lineTo(ux, uy); g.stroke();
+  g.beginPath(); g.moveTo(ux + dx * 10, uy + dy * 10); g.lineTo(ux - dy * 8, uy + dx * 8); g.lineTo(ux + dy * 8, uy - dx * 8); g.closePath(); g.fill();
+  g.fillStyle = "#fff"; g.font = "bold 16px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(t("k_kuzey"), cx + dx * 42, cy + dy * 42);
+  g.restore();
+}
+// 2D gorunumlerde ok: f = ileri ekran yonu, l = yuruyusun solu (ekranda)
+function okCiz2D(g, cx, cy, f, l) {
+  if (YON.deg === null) return;
+  const [kf, kl] = kuzeyFL();
+  okCiz(g, cx, cy, kf * f[0] + kl * l[0], kf * f[1] + kl * l[1]);
+}
+
+function grafikCiz() {
+  veriYenile();
+  const g = gG, W = GW, H = GH, pad = 6;
+  g.fillStyle = "#0a1220"; g.fillRect(0, 0, W, H);
+  const y = v => H - pad - (Math.max(0, Math.min(255, v)) / 255) * (H - 2 * pad);
+  // esik bantlari
+  g.fillStyle = "rgba(0,80,200,.12)"; g.fillRect(0, y(S.bosEsik), W, y(0) - y(S.bosEsik) + pad);
+  g.fillStyle = "rgba(230,0,0,.12)";  g.fillRect(0, pad - 1, W, y(S.metEsik) - pad + 1);
+  g.strokeStyle = "#1e3a52"; g.lineWidth = 1; g.setLineDash([4, 6]);
+  g.font = "12px system-ui"; g.fillStyle = "#6f8ba3";
+  for (const v of [0, 64, 128, 192, 255]) { g.beginPath(); g.moveTo(30, y(v)); g.lineTo(W, y(v)); g.stroke(); g.fillText(rk(v), 4, y(v) + 4); }
+  g.setLineDash([]);
+  if (S.skala !== "sabit" && zeminSay > 3) {
+    if (S.skala === "fark") {   // zemin ± aralik bandi
+      g.fillStyle = "rgba(63,209,122,.10)";
+      g.fillRect(0, y(zemin + S.farkAralik), W, y(zemin - S.farkAralik) - y(zemin + S.farkAralik));
+    }
+    g.strokeStyle = "rgba(63,209,122,.8)"; g.lineWidth = 2; g.beginPath(); g.moveTo(30, y(zemin)); g.lineTo(W, y(zemin)); g.stroke(); g.lineWidth = 1;
+    g.fillStyle = "#3fd17a"; g.textAlign = "right"; g.fillText(rk(t("zemin") + " " + Math.round(zemin)), W - 6, y(zemin) - 4); g.textAlign = "left";
+  }
+  if (grafik.length < 2) return;
+  // soldan baslar, dolunca kayar
+  const n = Math.max(grafik.length, 60);
+  const dx = (W - 34) / (Math.min(n, GR_N) - 1);
+  g.lineWidth = 3; g.lineJoin = "round";
+  for (let i = 1; i < grafik.length; i++) {
+    g.strokeStyle = renk(grafik[i]);
+    g.beginPath(); g.moveTo(32 + (i - 1) * dx, y(grafik[i - 1])); g.lineTo(32 + i * dx, y(grafik[i])); g.stroke();
+  }
+  const sx = 32 + (grafik.length - 1) * dx, sy = y(grafik[grafik.length - 1]);
+  g.fillStyle = "#fff"; g.beginPath(); g.arc(sx, sy, 5, 0, 7); g.fill();
+}
+
+// Siradaki adim -> ekrandaki sutun (zikzakta tek siralar ters)
+function sutun(r, a) { return (S.zikzak && r % 2 === 1) ? (S.adimSayisi - 1 - a) : a; }
+
+// ======================= DIPOL UYARISI (v15) =======================
+// Guclu bir arti ile guclu bir eksi 2 kare icinde yan yana ise: bu bir bosluk degil, buyuk ihtimalle
+// demir bir cismin iki kutbudur (or. 255 yaninda 0). Esik: zeminden en az max(12, FARK araligi/2).
+let dipolSon = "", dipolAktif = null;
+function dipolBul(R, A) {
+  const E = Math.max(12, S.farkAralik * 0.5), art = [], eks = [];
+  for (let r = 0; r < R; r++) for (let c = 0; c < A; c++) {
+    const v = fizDeger(r, c); if (v === undefined) continue;
+    const d = v - zemin;
+    if (d >= E) art.push({ r, c, d }); else if (d <= -E) eks.push({ r, c, d });
+  }
+  let en = null;
+  for (const p of art) for (const n of eks) {
+    if (Math.max(Math.abs(p.r - n.r), Math.abs(p.c - n.c)) > 2) continue;
+    const g = p.d - n.d;
+    if (!en || g > en.g) en = { p, n, g };
+  }
+  return en;
+}
+function dipolKontrol(R, A) {
+  dipolAktif = (A >= 2) ? dipolBul(R, A) : null;
+  const k = dipolAktif ? [dipolAktif.p.r, dipolAktif.p.c, dipolAktif.n.r, dipolAktif.n.c].join(",") : "";
+  if (k && k !== dipolSon) {
+    const yazi = t("dipol_uyari", t("kose", dipolAktif.p.r + 1, dipolAktif.p.c + 1), t("kose", dipolAktif.n.r + 1, dipolAktif.n.c + 1));
+    setTimeout(() => { if (dipolSon === k) mesaj(yazi, "#e8a13a"); }, 1800);   // dosya acildi vb. mesajindan sonra gorunsun
+  }
+  dipolSon = k;
+}
+function dipolYakin(r, c) {
+  if (!dipolAktif) return false;
+  return [dipolAktif.p, dipolAktif.n].some(q => Math.max(Math.abs(q.r - r), Math.abs(q.c - c)) <= 1);
+}
+function izgaraCiz() {
+  veriYenile();
+  const g = gI, W = IW, H = IH;
+  g.fillStyle = "#0a1220"; g.fillRect(0, 0, W, H);
+  const A = S.adimSayisi;
+  // dolu sira sayisi (son sira bossa sayma)
+  const R = siralar.length - (siralar[siralar.length - 1].length === 0 ? 1 : 0);
+  dipolKontrol(Math.max(R, 1), A);   // v15
+  if (S.hacim) return hacimCiz(g, W, H, A, Math.max(R, 1));   // v16
+  if (S.yeralti) return yeraltiCiz(g, W, H, A, Math.max(R, 1));
+  if (S.uc) return ucCiz(g, W, H, A, Math.max(R, 1));
+  if (S.gtrGorunum) return gtrCiz(g, W, H, A, Math.max(R, 1));
+
+  const minH = 14;
+  const gorunen = Math.max(1, Math.floor(H / minH));
+  const bas = Math.max(0, siralar.length - gorunen);
+  const satirSay = Math.max(8, Math.min(gorunen, siralar.length));
+  const cw = W / A, ch = H / satirSay;
+  duzen = { mod: "izgara", bas, satirSay, ch, cw, A };
+  for (let r = 0; r < satirSay; r++) {
+    const sr = bas + r, sira = siralar[sr] || [];
+    for (let c = 0; c < A; c++) {
+      const x = c * cw, yy = r * ch;
+      g.strokeStyle = "#16263a"; g.strokeRect(x + .5, yy + .5, cw - 1, ch - 1);
+    }
+    for (let a = 0; a < sira.length; a++) {
+      const v = sira[a], c = sutun(sr, a), x = c * cw, yy = r * ch;
+      if (sicrama[sr] && sicrama[sr][a]) { sicramaCiz(g, x, yy, cw, ch); continue; }
+      g.fillStyle = renk(v); g.fillRect(x, yy, Math.ceil(cw), Math.ceil(ch));
+      if (v <= S.bosEsik || v >= S.metEsik) {
+        g.strokeStyle = "#fff"; g.lineWidth = 2; g.strokeRect(x + 2, yy + 2, cw - 4, ch - 4); g.lineWidth = 1;
+      }
+    }
+    // sira numarasi
+    if (cw > 10 && sira.length) { g.fillStyle = "rgba(0,0,0,.55)"; g.font = "11px system-ui"; g.fillText(rk(sr + 1), 3, r * ch + 12); }
+  }
+  // derinlik icin secilen hucre
+  if (secim && secim.r >= bas && secim.r < bas + satirSay) {
+    const x = secim.c * cw, yy = (secim.r - bas) * ch;
+    g.strokeStyle = "#ffffff"; g.lineWidth = 4; g.strokeRect(x + 2, yy + 2, cw - 4, ch - 4);
+    g.strokeStyle = "#000"; g.lineWidth = 1; g.strokeRect(x + 5, yy + 5, cw - 10, ch - 10);
+  }
+  // aktif hucre cercevesi
+  const sonR = siralar.length - 1 - bas, sonA = siralar[siralar.length - 1].length;
+  if (sonA < A && sonR < satirSay) {
+    const x = sutun(siralar.length - 1, sonA) * cw;
+    g.strokeStyle = "#ffe14a"; g.lineWidth = 2; g.strokeRect(x + 1, sonR * ch + 1, cw - 2, ch - 2); g.lineWidth = 1;
+  }
+  // kuzey oku: izgarada yuruyus saga, siralar asagi
+  okCiz2D(g, W - 44, 44, [1, 0], YON.sol ? [0, 1] : [0, -1]);
+}
+
+// GTR gorunumu: siralar dikey sutun, adimlar yukaridan asagi, yumusatilmis
+function gtrCiz(g, W, H, A, R) {
+  const off = document.createElement("canvas");
+  const KX = 4, KY = 3;                      // GTR gibi: her sira 4 sutun -> siralar arasi basamakli gecis
+  off.width = R * KX; off.height = A * KY;
+  const og = off.getContext("2d"), img = og.createImageData(R * KX, A * KY);
+  const yaz = (r, a, c) => {
+    for (let dy = 0; dy < KY; dy++) for (let dx = 0; dx < KX; dx++) {
+      const p = (((A - 1 - a) * KY + dy) * R * KX + (R - 1 - r) * KX + dx) * 4;   // sira 1 sagda, adim 1 altta
+      img.data[p] = c[0]; img.data[p + 1] = c[1]; img.data[p + 2] = c[2]; img.data[p + 3] = 255;
+    }
+  };
+  for (let r = 0; r < R; r++) {
+    const sira = temizSir[r] || [];   // sicramalar komsu ortalamasiyla doldurulmus
+    for (let a = 0; a < A; a++) {
+      // fiziksel konum: zikzakta tek siralarin adimlari ters
+      const idx = (S.zikzak && r % 2 === 1) ? (A - 1 - a) : a;
+      let v = sira[idx];
+      yaz(r, a, v === undefined ? [10, 18, 32] : renkDizi(v));
+    }
+  }
+  og.putImageData(img, 0, 0);
+  // ortalanmis, en-boy orani makul
+  const hedefW = W - 40, hedefH = H - 24;    // GTR gibi genis cizim
+  const x0 = (W - hedefW) / 2;
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(off, x0, 10, hedefW, hedefH);
+  duzen = { mod: "gtr", x0, y0: 10, w: hedefW, h: hedefH, R, A };
+  if (secim && secim.r < R) {
+    const cx = x0 + (R - 1 - secim.r + .5) * hedefW / R, cy = 10 + (A - 1 - secim.c + .5) * hedefH / A;
+    g.strokeStyle = "#fff"; g.lineWidth = 3; g.beginPath(); g.arc(cx, cy, 12, 0, 7); g.stroke(); g.lineWidth = 1;
+  }
+  g.strokeStyle = "#d8e8f2"; g.strokeRect(x0, 10, hedefW, hedefH);
+  g.fillStyle = "#6f8ba3"; g.font = "12px system-ui";
+  g.fillText(t("gtr_sol", R), x0, H - 2); g.textAlign = "right"; g.fillText(t("gtr_sag"), x0 + hedefW, H - 2); g.textAlign = "left";
+  g.save(); g.translate(x0 - 6, 10 + hedefH); g.rotate(-Math.PI / 2); g.fillText(t("gtr_adim"), 0, 0); g.restore();
+  // kuzey oku: GTR'de yuruyus yukari, siralar sola
+  okCiz2D(g, x0 + hedefW - 40, 48, [0, -1], YON.sol ? [-1, 0] : [1, 0]);
+}
+
+function baslikGuncelle() {
+  const son = siralar[siralar.length - 1];
+  document.getElementById("vAdim").innerHTML = t("bas_adim", son.length, S.adimSayisi, siralar.length);
+  const d = document.getElementById("vDeger");
+  d.textContent = sonDeger >= 0 ? rk(sonDeger) : "---";
+  d.style.color = sonDeger >= 0 ? renk(sonDeger) : "";
+  document.getElementById("vCekim").textContent = t("bas_cekim", cekimNo);
+  document.getElementById("dot").classList.toggle("on", bagli || !!demoTimer);
+}
+function butonlar() {
+  const $i = id => document.getElementById(id);
+  $i("bAdim").textContent = t("b_adim", S.adimSayisi);
+  $i("bZik").textContent = S.zikzak ? t("zikzak") : t("paralel");
+  $i("bSkala").textContent = t("b_skala", t("sk_" + (["sabit", "oto", "fark"].includes(S.skala) ? S.skala : "sabit")));
+  $i("aFiltre").textContent = S.filtre ? t("acik") : t("kapali");
+  $i("aSiraDuz").textContent = S.siraDuz ? t("acik") : t("kapali");
+  $i("bGorunum").textContent = t("b_gor", t(S.hacim ? "g_hacim" : S.yeralti ? "g_yeralti" : S.uc ? "g_3d" : S.gtrGorunum ? "g_gtr" : "g_izgara"));
+  $i("uc3d").style.display = donen() ? "flex" : "none";
+  $i("haDilim").style.display = $i("haEsik").style.display = S.hacim ? "" : "none";
+  $i("haEsik").textContent = t("b_esik", HA.esik);
+  $i("haDilim").textContent = t("b_dilim", HA.dilim < 0 || !HA.son ? t("dilim_tumu") : m(HA.son.zler[HA.dilim] * S.derinKat));
+  $i("bYon").textContent = YON.deg !== null ? t("b_yon", Math.round(YON.deg)) : t("yon");
+  $i("aKat").textContent = rk(dec(S.derinKat, 2));
+  $i("bSes").textContent = t("b_ses", S.ses ? t("acik") : t("kapali"));
+  $i("aTik").textContent = S.tik ? t("acik") : t("kapali");
+}
+let mesajT = null;
+function mesaj(yazi, c = "#3fd17a") {
+  const m = document.getElementById("mesaj");
+  m.textContent = rk(yazi); m.style.color = c; m.style.borderColor = c; m.classList.add("goster");
+  clearTimeout(mesajT); mesajT = setTimeout(() => m.classList.remove("goster"), 2500);
+}
+
+// ======================= VERI =======================
+function temizle() {
+  secim = null;
+  siralar = [[]]; grafik = []; toplam = 0; sayi = 0; sonDeger = -1; bosVar = false; metalVar = false;
+  grafikCiz(); izgaraCiz(); baslikGuncelle();
+}
+function siraIlerle() { siralar.push([]); }
+
+function degerIsle(v) {
+  sonDeger = v; toplam += v; sayi++;
+  const son = siralar[siralar.length - 1];
+  son.push(v);
+  let siraBitti = false;
+  if (son.length >= S.adimSayisi) { siraIlerle(); siraBitti = true; }
+
+  let ozel = false;
+  if (v <= S.bosEsik && !bosVar) { bosVar = true; sesCal("bosluk", true); ozel = true; }
+  if (v > S.bosEsik + 15) bosVar = false;
+  if (v >= S.metEsik && !metalVar) { metalVar = true; sesCal("metal", true); ozel = true; }
+  if (v < S.metEsik - 20) metalVar = false;
+  if (!ozel) { if (siraBitti) sesCal("sira", true); else if (S.tik) sesCal("tik", false); }
+
+  grafik.push(v); if (grafik.length > GR_N) grafik.shift();
+  grafikCiz(); izgaraCiz(); baslikGuncelle();
+}
+
+// Satir -> patlama (burst) mantigi: ayni deger 150 ms icinde = tekrar, atla.
+// 120 ms yeni satir gelmezse patlama biter; icinde baslangic isareti varsa yeni cekim.
+let sonSatirDeger = -1, sonSatirMs = 0, patlama = [];
+function satirIsle(s) {
+  s = s.trim(); if (!s) return;
+  const v = parseInt(s, 10); if (isNaN(v)) return;
+  const t = performance.now();
+  if (v !== sonSatirDeger || t - sonSatirMs > 150) patlama.push(v);
+  sonSatirDeger = v; sonSatirMs = t;
+}
+function patlamaBosalt() {
+  if (!patlama.length) return;
+  let isaret = false;
+  for (let i = 0; i + 5 <= patlama.length; i++)
+    if (ISARET.every((x, k) => patlama[i + k] === x)) { isaret = true; break; }
+  if (isaret) {
+    cekimNo++; temizle(); sesCal("basla", true); mesaj(t("cekim_basladi", cekimNo));
+  } else patlama.forEach(degerIsle);
+  patlama = [];
+}
+setInterval(() => { if (patlama.length && performance.now() - sonSatirMs > 120) patlamaBosalt(); }, 30);
+
+// ======================= BAGLANTI (Web Serial) =======================
+async function baglan() {
+  sesHazirla();
+  if (bagli || yenidenTimer) return kes();
+  if (!("serial" in navigator)) {
+    alert(t("serial_yok"));
+    return;
+  }
+  try {
+    // Android: Bluetooth SPP cihazlarinin listelenmesi icin SPP UUID filtresi
+    const SPP = "00001101-0000-1000-8000-00805f9b34fb";
+    try {
+      port = await navigator.serial.requestPort({ filters: [{ bluetoothServiceClassId: SPP }], allowedBluetoothServiceClassIds: [SPP] });
+    } catch (e1) {
+      if (e1 && e1.name === "NotFoundError") throw e1;   // kullanici iptal etti / cihaz yok
+      port = await navigator.serial.requestPort({ allowedBluetoothServiceClassIds: [SPP] });
+    }
+    await port.open({ baudRate: 9600 });
+  } catch (e) { mesaj(t("baglanamadi"), "#e0555f"); console.log(e); return; }
+  bagli = true; kullaniciKesti = false; ekranAcikTut();
+  document.getElementById("bBaglan").textContent = t("kes");
+  baslikGuncelle(); mesaj(t("baglandi"));
+  okuDongu();
+}
+// Otomatik yeniden baglanma: ayni porta sormadan tekrar baglanir, cekim verisi silinmez
+let kullaniciKesti = false, yenidenTimer = null, yenidenSay = 0;
+function yenidenBaslat() {
+  if (yenidenTimer || kullaniciKesti || !port) return;
+  yenidenSay = 0;
+  document.getElementById("bBaglan").textContent = t("durdur");
+  yenidenTimer = setInterval(yenidenDene, 3000);
+  yenidenDene();
+}
+function yenidenDurdur() { clearInterval(yenidenTimer); yenidenTimer = null; }
+async function yenidenDene() {
+  if (kullaniciKesti || bagli) { yenidenDurdur(); return; }
+  yenidenSay++;
+  mesaj(t("yeniden", yenidenSay), "#ffe14a");
+  try {
+    try { await port.close(); } catch (e) {}
+    await port.open({ baudRate: 9600 });
+    yenidenDurdur();
+    bagli = true; ekranAcikTut();
+    document.getElementById("bBaglan").textContent = t("kes");
+    baslikGuncelle(); mesaj(t("tekrar_baglandi"));
+    sesCal("basla", true);
+    okuDongu();
+  } catch (e) { console.log("yeniden baglanma", e); }
+}
+async function okuDongu() {
+  const dec = new TextDecoder(); let tampon = "";
+  try {
+    okuyucu = port.readable.getReader();
+    while (true) {
+      const { value, done } = await okuyucu.read();
+      if (done) break;
+      tampon += dec.decode(value, { stream: true });
+      let i;
+      while ((i = tampon.indexOf("\n")) >= 0) { satirIsle(tampon.slice(0, i)); tampon = tampon.slice(i + 1); }
+    }
+  } catch (e) { console.log("okuma bitti", e); }
+  try { okuyucu && okuyucu.releaseLock(); } catch (e) {}
+  try { await port.close(); } catch (e) {}
+  const kopma = bagli && !kullaniciKesti;
+  bagli = false;
+  document.getElementById("bBaglan").textContent = t("baglan");
+  baslikGuncelle();
+  if (kopma) { mesaj(t("koptu"), "#e0555f"); sesCal("sira", true); setTimeout(yenidenBaslat, 800); }
+}
+async function kes() {
+  kullaniciKesti = true; yenidenDurdur();
+  bagli = false;
+  try { okuyucu && await okuyucu.cancel(); } catch (e) {}
+  document.getElementById("bBaglan").textContent = t("baglan"); baslikGuncelle();
+}
+
+// ======================= DEMO (cihazsiz test) =======================
+function demo() {
+  sesHazirla();
+  if (demoTimer) { clearInterval(demoTimer); demoTimer = null; document.getElementById("aDemo").textContent = t("demo_bas"); baslikGuncelle(); return; }
+  ekranAcikTut();
+  document.getElementById("aDemo").textContent = t("demo_dur");
+  // isaret
+  [18,18,18,229,229,229,149,149,149,64,64,64,218,218,218].forEach(v => satirIsle(String(v)));
+  let v = 120, n = 0;
+  demoTimer = setInterval(() => {
+    n++;
+    v += (Math.random() - 0.5) * 50;
+    if (Math.random() < 0.03) v = 0;
+    if (Math.random() < 0.03) v = 255;
+    v = Math.max(0, Math.min(255, v));
+    const x = Math.round(v);
+    for (let k = 0; k < 4; k++) satirIsle(String(x));
+    if (x === 0 || x === 255) v = 120;
+  }, 550);
+  baslikGuncelle();
+}
+
+// ======================= KAYDET (CSV) =======================
+function kaydet() {
+  let csv = "sira,adim,ekran_sutun,deger\n";
+  siralar.forEach((sira, r) => sira.forEach((v, a) => { csv += `${r + 1},${a + 1},${sutun(r, a) + 1},${v}\n`; }));
+  if (YON.deg !== null) csv += `#yon,${Math.round(YON.deg)},${YON.sol ? 1 : 0}\n`;
+  const d = new Date(), z = n => String(n).padStart(2, "0");
+  const ad = `gladiator_cekim${cekimNo}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.csv`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.download = ad; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  mesaj(t("kaydedildi", ad));
+}
+
+// ======================= 3D GORUNUM =======================
+// Yukseklik = sinyal degeri (derinlik degil). Sira 1 sagda, adim 1 one dogru.
+const U3 = { yaw: -0.25, pitch: 0.95, zoom: 1, abart: 1 };
+function ucCiz(g, W, H, A, R) {
+  duzen = null;
+  if (R < 2 || A < 2) {
+    g.fillStyle = "#6f8ba3"; g.font = "18px system-ui"; g.textAlign = "center";
+    g.fillText(t("uc_az"), W / 2, H / 2); g.textAlign = "left"; return;
+  }
+  // fiziksel matris
+  const Z = []; for (let r = 0; r < R; r++) { const row = []; for (let a = 0; a < A; a++) { const v = fizDeger(r, a); row.push(v === undefined ? null : v); } Z.push(row); }
+  // basamakli yuzey: her sira tam genislikte duz bir basamak, siralar arasi dik gecis (GTR gibi);
+  // adimlar boyunca yumusak gecis
+  const f = Math.max(3, Math.min(8, Math.floor(64 / Math.max(R, A))));
+  const NX = R * f + 1, NY = A * f + 1;
+  const kenar = t => Math.max(0, Math.min(1, (t - 0.42) / 0.16));       // sira gecisi: dar ve dik
+  const deger = (i, j) => {
+    const x = Math.max(0, Math.min(R - 1, -0.5 + i * R / (NX - 1)));
+    const y = Math.max(0, Math.min(A - 1, -0.5 + j * A / (NY - 1)));
+    const x0 = Math.min(R - 2, Math.floor(x)), y0 = Math.min(A - 2, Math.floor(y));
+    const tx = kenar(x - x0), ty = y - y0;
+    const q = [Z[x0][y0], Z[x0 + 1][y0], Z[x0][y0 + 1], Z[x0 + 1][y0 + 1]];
+    if (q.some(v => v === null)) return null;
+    return (q[0] * (1 - tx) + q[1] * tx) * (1 - ty) + (q[2] * (1 - tx) + q[3] * tx) * ty;
+  };
+  // olcek: gercek oranlar (sira / adim araligi)
+  const gx = R * S.siraCm, gy = A * S.adimCm, m = Math.max(gx, gy);
+  const sx = Math.max(0.55, gx / m), sy = Math.max(0.55, gy / m), hz = 0.45 * U3.abart;   // dar cekimler serit gibi gorunmesin
+  const P = [];   // nokta: [x,y,z,v]
+  for (let i = 0; i < NX; i++) { P.push([]); for (let j = 0; j < NY; j++) {
+    const v = deger(i, j);
+    P[i].push(v === null ? null : [sx * (0.5 - i / (NX - 1)) * 2, sy * (j / (NY - 1) - 0.5) * 2, (v / 255) * hz * 2, v]);
+  } }
+  const cy = Math.cos(U3.yaw), sy2 = Math.sin(U3.yaw), cp = Math.cos(U3.pitch), sp = Math.sin(U3.pitch);
+  const olc = Math.min(W, H) * 0.42 * U3.zoom, kam = 4.5;
+  const proj = (x, y, z) => {
+    z -= hz;                                   // yuksekligi ortala
+    const x1 = x * cy - y * sy2, y1 = x * sy2 + y * cy;
+    const y2 = y1 * cp - z * sp, z2 = y1 * sp + z * cp;   // y2: derinlik (kameraya uzaklik)
+    const k = kam / (kam + y2);
+    return [W / 2 + x1 * olc * k, H / 2 - z2 * olc * k, y2];
+  };
+  const isik = [0.4, -0.5, 0.75], il = Math.hypot(...isik);
+  const yuz = [];
+  for (let i = 0; i < NX - 1; i++) for (let j = 0; j < NY - 1; j++) {
+    const a = P[i][j], b = P[i + 1][j], c = P[i + 1][j + 1], d = P[i][j + 1];
+    if (!a || !b || !c || !d) continue;
+    const pa = proj(...a), pb = proj(...b), pc = proj(...c), pd = proj(...d);
+    // normal ve golge
+    const ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2], vx = d[0] - b[0], vy = d[1] - b[1], vz = d[2] - b[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const nl = Math.hypot(nx, ny, nz) || 1;
+    const lam = Math.abs((nx * isik[0] + ny * isik[1] + nz * isik[2]) / (nl * il));
+    yuz.push({ p: [pa, pb, pc, pd], z: (pa[2] + pb[2] + pc[2] + pd[2]) / 4, v: (a[3] + b[3] + c[3] + d[3]) / 4, l: 0.45 + 0.55 * lam });
+  }
+  yuz.sort((p, q) => q.z - p.z);
+  g.fillStyle = "#0a1220"; g.fillRect(0, 0, W, H);
+  // taban cercevesi
+  const k0 = [proj(sx, -sy, 0), proj(-sx, -sy, 0), proj(-sx, sy, 0), proj(sx, sy, 0)];
+  g.strokeStyle = "#1e3a52"; g.beginPath(); k0.forEach((p, n) => n ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.stroke();
+  for (const y of yuz) {
+    const c = renkDizi(y.v).map(x => Math.round(x * y.l));
+    g.fillStyle = g.strokeStyle = `rgb(${c[0]},${c[1]},${c[2]})`;
+    g.beginPath(); y.p.forEach((p, n) => n ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill(); g.stroke();
+  }
+  g.fillStyle = "#d8e8f2"; g.font = "13px system-ui";
+  // dort kose etiketi (GTR gorunumu ile ayni yon: sira 1 sagda, adim 1 onde)
+  const kose = [[sx, -sy, t("kose", 1, 1)], [-sx, -sy, t("kose", R, 1)], [sx, sy, t("kose", 1, A)], [-sx, sy, t("kose", R, A)]];
+  for (const [x, y, t] of kose) { const p = proj(x * 1.1, y * 1.1, 0); g.fillText(t, p[0] - 16, p[1] + 4); }
+  g.fillStyle = "#6f8ba3"; g.font = "12px system-ui";
+  g.fillText(t("uc_bilgi"), 8, H - 8);
+  okCiz3D(g, W, H, proj);
+}
+// 3D gorunumlerde kuzey oku: dunyada ileri = +y, siralar -x yonune ilerler
+function okCiz3D(g, W, H, proj) {
+  if (YON.deg === null) return;
+  const [kf, kl] = kuzeyFL(), lx = YON.sol ? -1 : 1;
+  const p0 = proj(0, 0, 0), p1 = proj(kl * lx * 0.4, kf * 0.4, 0);
+  okCiz(g, W - 48, H - 64, p1[0] - p0[0], p1[1] - p0[1]);
+}
+
+// ======================= YERALTI GORUNUMU =======================
+// Yuzey: cekim alani (secili skala renkleri). Belirgin anomaliler tahmini derinlikte top olarak cizilir.
+// Bu bir CIZIMDIR: derinlik olculmez, anomali seklinden hesaplanir (kalibrasyon katsayisi uygulanir).
+function anomaliBul(R, A) {
+  const esik = Math.max(8, S.farkAralik * 0.4), liste = [];
+  for (let r = 0; r < R; r++) for (let c = 0; c < A; c++) {
+    const v = fizDeger(r, c); if (v === undefined) continue;
+    const d = v - zemin; if (Math.abs(d) < esik) continue;
+    let tepe = true;
+    for (let dr = -1; dr <= 1 && tepe; dr++) for (let dc = -1; dc <= 1; dc++) {
+      if (!dr && !dc) continue;
+      const w = fizDeger(r + dr, c + dc);
+      if (w === undefined || Math.sign(w - zemin) !== Math.sign(d)) continue;
+      const aw = Math.abs(w - zemin), ad = Math.abs(d);
+      if (aw > ad || (aw === ad && (dr < 0 || (dr === 0 && dc < 0)))) { tepe = false; break; }
+    }
+    if (tepe) liste.push({ r, c, d });
+  }
+  liste.sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  return liste.slice(0, 6).map(a => Object.assign(a, { h: derinlikHesap(a.r, a.c) })).filter(a => a.h.sonuc);
+}
+function yeraltiCiz(g, W, H, A, R) {
+  duzen = null;
+  g.fillStyle = "#0a1220"; g.fillRect(0, 0, W, H);
+  if (R < 2 || A < 2) {
+    g.fillStyle = "#6f8ba3"; g.font = "18px system-ui"; g.textAlign = "center";
+    g.fillText(t("ya_az"), W / 2, H / 2); g.textAlign = "left"; return;
+  }
+  const gx = R * S.siraCm, gy = A * S.adimCm, mm = Math.max(gx, gy);
+  const sx = gx / mm, sy = gy / mm, wpm = 2 / (mm / 100);   // wpm: 1 metre kac dunya birimi
+  const an = anomaliBul(R, A);
+  const maxZ = Math.max(1, ...an.map(a => a.h.sonuc.ust));
+  const zMerkez = -maxZ * wpm / 2;
+  const cY = Math.cos(U3.yaw), sY = Math.sin(U3.yaw), cP = Math.cos(U3.pitch), sP = Math.sin(U3.pitch);
+  const olc = Math.min(W, H) * 0.36 * U3.zoom, kam = 4.5;
+  const proj = (x, y, z) => {
+    z -= zMerkez;
+    const x1 = x * cY - y * sY, y1 = x * sY + y * cY;
+    const y2 = y1 * cP - z * sP, z2 = y1 * sP + z * cP;
+    const k = kam / (kam + y2);
+    return [W / 2 + x1 * olc * k, H / 2 - z2 * olc * k, y2, k];
+  };
+  const xR = r => sx * (1 - 2 * r / R), yA = c => sy * (2 * c / A - 1);   // sira 1 sagda, adim 1 onde
+  const yol = (pts) => { g.beginPath(); pts.forEach((p, n) => n ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); };
+  // derinlik cetveli
+  const cetZ = Math.ceil(maxZ * 2) / 2;
+  const c0 = proj(sx, -sy, 0), c1 = proj(sx, -sy, -cetZ * wpm);
+  g.strokeStyle = "#6f8ba3"; g.lineWidth = 1; g.beginPath(); g.moveTo(c0[0], c0[1]); g.lineTo(c1[0], c1[1]); g.stroke();
+  g.fillStyle = "#6f8ba3"; g.font = "12px system-ui";
+  for (let z = 0.5; z <= cetZ + 1e-6; z += 0.5) {
+    const p = proj(sx, -sy, -z * wpm);
+    g.beginPath(); g.moveTo(p[0] - 5, p[1]); g.lineTo(p[0] + 5, p[1]); g.stroke();
+    g.fillText(rk(dec(z, 1) + " " + t("u_m")), p[0] + 8, p[1] + 4);
+  }
+  // toprak alti cisimler (uzaktan yakina)
+  const cis = an.map(a => {
+    const x = sx * (1 - 2 * (a.r + 0.5) / R), y = sy * (2 * (a.c + 0.5) / A - 1), z = -a.h.sonuc.orta * wpm;
+    return { a, x, y, z, p: proj(x, y, z), ust: proj(x, y, 0) };
+  }).sort((p, q) => q.p[2] - p.p[2]);
+  for (const o of cis) {
+    g.setLineDash([5, 5]); g.strokeStyle = "rgba(216,232,242,.7)"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(o.ust[0], o.ust[1]); g.lineTo(o.p[0], o.p[1]); g.stroke(); g.setLineDash([]);
+    const rad = Math.max(8, Math.min(60, (o.a.h.sonuc.genislik / 2) * wpm * 0.6 * olc * o.p[3]));
+    const gr = g.createRadialGradient(o.p[0] - rad * 0.3, o.p[1] - rad * 0.3, rad * 0.1, o.p[0], o.p[1], rad);
+    if (o.a.d > 0) { gr.addColorStop(0, "#ffe7a0"); gr.addColorStop(1, "#d9480f"); } else { gr.addColorStop(0, "#c8e6ff"); gr.addColorStop(1, "#1f4fd8"); }
+    g.fillStyle = gr; g.beginPath(); g.arc(o.p[0], o.p[1], rad, 0, 7); g.fill();
+    o.rad = rad;
+  }
+  // yuzey (yari saydam)
+  g.globalAlpha = 0.55;
+  for (let r = 0; r < R; r++) for (let c = 0; c < A; c++) {
+    const v = fizDeger(r, c); if (v === undefined) continue;
+    const q = renkDizi(v); g.fillStyle = `rgb(${q[0]},${q[1]},${q[2]})`;
+    yol([proj(xR(r), yA(c), 0), proj(xR(r + 1), yA(c), 0), proj(xR(r + 1), yA(c + 1), 0), proj(xR(r), yA(c + 1), 0)]); g.fill();
+  }
+  g.globalAlpha = 1;
+  g.strokeStyle = "#d8e8f2"; g.lineWidth = 1;
+  yol([proj(sx, -sy, 0), proj(-sx, -sy, 0), proj(-sx, sy, 0), proj(sx, sy, 0)]); g.stroke();
+  // yuzeydeki isaret + etiketler
+  g.font = "bold 15px system-ui";
+  for (const o of cis) {
+    g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(o.ust[0], o.ust[1], 6, 0, 7); g.stroke();
+    const s = o.a.h.sonuc, lbl = "≈ " + m(s.orta);
+    g.fillStyle = "rgba(10,18,32,.8)"; const tw = g.measureText(lbl).width;
+    g.fillRect(o.p[0] + o.rad + 4, o.p[1] - 12, tw + 10, 22);
+    g.fillStyle = o.a.d > 0 ? "#ffd27a" : "#9fd3ff"; g.fillText(lbl, o.p[0] + o.rad + 9, o.p[1] + 4);
+  }
+  g.fillStyle = "#d8e8f2"; g.font = "13px system-ui";
+  const kose = [[sx, -sy, t("kose", 1, 1)], [-sx, -sy, t("kose", R, 1)], [sx, sy, t("kose", 1, A)], [-sx, sy, t("kose", R, A)]];
+  for (const [x, y, t] of kose) { const p = proj(x * 1.08, y * 1.08, 0); g.fillText(t, p[0] - 16, p[1] + 4); }
+  g.fillStyle = "#6f8ba3"; g.font = "12px system-ui";
+  const katY = Math.abs(S.derinKat - 1) < 0.005 ? t("kalibre_yok") : t("katsayi", dec(S.derinKat, 2));
+  g.fillText(an.length ? t("ya_bilgi", katY) : t("ya_yok"), 8, H - 8);
+  okCiz3D(g, W, H, proj);
+}
+
+// 3D dokunma: tek parmak dondurur, iki parmak yakinlastirir
+const dokunlar = new Map(); let pinchIlk = 0, zoomIlk = 1;
+cI.addEventListener("pointerdown", e => { if (!donen()) return; cI.setPointerCapture(e.pointerId); dokunlar.set(e.pointerId, [e.clientX, e.clientY]);
+  if (dokunlar.size === 2) { const [p, q] = [...dokunlar.values()]; pinchIlk = Math.hypot(p[0] - q[0], p[1] - q[1]); zoomIlk = U3.zoom; } });
+cI.addEventListener("pointermove", e => {
+  if (!donen() || !dokunlar.has(e.pointerId)) return;
+  const eski = dokunlar.get(e.pointerId); dokunlar.set(e.pointerId, [e.clientX, e.clientY]);
+  if (dokunlar.size === 1) {
+    U3.yaw += (e.clientX - eski[0]) * 0.01;
+    U3.pitch = Math.max(0.1, Math.min(1.5, U3.pitch + (e.clientY - eski[1]) * 0.01));
+  } else if (dokunlar.size === 2 && pinchIlk) {
+    const [p, q] = [...dokunlar.values()];
+    U3.zoom = Math.max(0.4, Math.min(4, zoomIlk * Math.hypot(p[0] - q[0], p[1] - q[1]) / pinchIlk));
+  }
+  izgaraCiz();
+});
+const birak = e => { dokunlar.delete(e.pointerId); if (dokunlar.size < 2) pinchIlk = 0; };
+cI.addEventListener("pointerup", birak); cI.addEventListener("pointercancel", birak);
+cI.addEventListener("wheel", e => { if (!donen()) return; e.preventDefault(); U3.zoom = Math.max(0.4, Math.min(4, U3.zoom * (e.deltaY < 0 ? 1.1 : 0.9))); izgaraCiz(); }, { passive: false });
+
+// ======================= HACIM GORUNUMU (v16) =======================
+// Sahte derinlik dilimleri. Manyetik alanda genis izler derinden, dar izler sigdan gelir.
+// Her katman z icin dalga sayisi alaninda F(k) = (k z)^2 * e^(-k z) filtresi uygulanir.
+// Tek kutuplu (kuresel) bir kaynak h derinligindeyse bu filtrenin cikisi tam z = h katmaninda en buyuk olur.
+// Bu, yarim genislik kuraliyla (0,65 x FWHM) ayni varsayimdir -> soba kalibrasyon katsayisi burada da uygulanir.
+// Bu bir CIZIMDIR: cihaz derinlik olcmez, katmanlar anomali seklinden hesaplanir.
+const HA = { esik: 45, dilim: -1, anahtar: "", son: null, NZ: 12 };
+function donen() { return S.uc || S.yeralti || S.hacim; }
+// yerinde radix-2 FFT (n = 2'nin kuvveti)
+function fft1(re, im, ters) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b;
+    if (i < j) { let x = re[i]; re[i] = re[j]; re[j] = x; x = im[i]; im[i] = im[j]; im[j] = x; }
+  }
+  for (let L = 2; L <= n; L <<= 1) {
+    const a = (ters ? 2 : -2) * Math.PI / L, wr = Math.cos(a), wi = Math.sin(a), h = L >> 1;
+    for (let i = 0; i < n; i += L) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < h; k++) {
+        const p = i + k, q = p + h, xr = re[q] * cr - im[q] * ci, xi = re[q] * ci + im[q] * cr;
+        re[q] = re[p] - xr; im[q] = im[p] - xi; re[p] += xr; im[p] += xi;
+        const tt = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = tt;
+      }
+    }
+  }
+  if (ters) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+// iki boyutlu FFT, dizi duzeni [x * NY + y]
+function fft2(re, im, NX, NY, ters) {
+  let r = new Float64Array(NY), i = new Float64Array(NY);
+  for (let x = 0; x < NX; x++) {
+    for (let y = 0; y < NY; y++) { r[y] = re[x * NY + y]; i[y] = im[x * NY + y]; }
+    fft1(r, i, ters);
+    for (let y = 0; y < NY; y++) { re[x * NY + y] = r[y]; im[x * NY + y] = i[y]; }
+  }
+  r = new Float64Array(NX); i = new Float64Array(NX);
+  for (let y = 0; y < NY; y++) {
+    for (let x = 0; x < NX; x++) { r[x] = re[x * NY + y]; i[x] = im[x * NY + y]; }
+    fft1(r, i, ters);
+    for (let x = 0; x < NX; x++) { re[x * NY + y] = r[x]; im[x * NY + y] = i[x]; }
+  }
+}
+const ikiUs = n => { let p = 16; while (p < n) p <<= 1; return p; };
+// D[r][c]: zeminden fark (fiziksel konum), sm / am: sira / adim araligi (m).
+// Donus: { zler: katman derinlikleri (ham m, katsayisiz), V[katman][r][c] }
+function hacimHesap(D, R, A, sm, am) {
+  const NX = ikiUs(2 * R), NY = ikiUs(2 * A), oX = (NX - R) >> 1, oY = (NY - A) >> 1;
+  const LX = Math.max(1, Math.min(oX, NX - R - oX)), LY = Math.max(1, Math.min(oY, NY - A - oY));
+  const yum = (d, L) => d <= 0 ? 1 : d >= L ? 0 : 0.5 * (1 + Math.cos(Math.PI * d / L));
+  const re = new Float64Array(NX * NY), im = new Float64Array(NX * NY);
+  // kenar dolgusu: en yakin kenar degeri, kenardan uzaklastikca yumusakca sifira iner (kenar etkisini azaltir)
+  for (let x = 0; x < NX; x++) for (let y = 0; y < NY; y++) {
+    const r = Math.max(0, Math.min(R - 1, x - oX)), c = Math.max(0, Math.min(A - 1, y - oY));
+    const dx = x - oX < 0 ? oX - x : x - oX - (R - 1), dy = y - oY < 0 ? oY - y : y - oY - (A - 1);
+    re[x * NY + y] = D[r][c] * yum(dx, LX) * yum(dy, LY);
+  }
+  fft2(re, im, NX, NY, false);
+  const K = new Float64Array(NX * NY);
+  for (let x = 0; x < NX; x++) for (let y = 0; y < NY; y++) {
+    const fx = x <= NX / 2 ? x : x - NX, fy = y <= NY / 2 ? y : y - NY;
+    K[x * NY + y] = Math.hypot(2 * Math.PI * fx / (NX * sm), 2 * Math.PI * fy / (NY * am));
+  }
+  const zMax = 0.5 * Math.max(R * sm, A * am), zler = [], V = [];
+  for (let i = 0; i < HA.NZ; i++) {
+    const z = zMax * (i + 1) / HA.NZ, fr = new Float64Array(NX * NY), fi = new Float64Array(NX * NY);
+    for (let n = 0; n < NX * NY; n++) { const kz = K[n] * z, f = kz * kz * Math.exp(-kz); fr[n] = re[n] * f; fi[n] = im[n] * f; }
+    fft2(fr, fi, NX, NY, true);
+    const kat = [];
+    for (let r = 0; r < R; r++) { const s = []; for (let c = 0; c < A; c++) s.push(fr[(r + oX) * NY + c + oY]); kat.push(s); }
+    zler.push(z * 0.88); V.push(kat);   // 0,88: yarim genislik kuraliyla ayni olcek (tek kutuplu kaynakta FWHM tahmini ~0,88 h verir) -> soba katsayisi (1,92) birebir gecerli
+  }
+  return { zler, V };
+}
+// v17: yumusak (GTR gibi oval) hacim gorunumu: kup yerine kenari saydamlasan lekeler,
+// kareler ve katmanlar arasi ara doldurma (2 kat sik), yumusatilmis DILIM duzlemi.
+const HA_SPR = { anahtar: "", art: [], eks: [] };
+const HA_ORN = { anahtar: "", f: 1, nok: [] };
+function haRenk(art, u) {   // u: 0..1 (esikten tepeye)
+  // GTR'ye benzer gecis: arti yesil-sari -> turuncu -> kirmizi, eksi camgobegi -> mavi
+  if (art) return u < 0.5 ? ara([150, 220, 0], [255, 215, 0], u * 2) : ara([255, 215, 0], [235, 40, 0], (u - 0.5) * 2);
+  return ara([0, 220, 235], [30, 70, 230], u);
+}
+// onceden hazirlanmis leke resimleri (her isaret icin 8 siddet) -> dondururken hizli cizim
+function haSprite() {
+  const k = "v18";
+  if (HA_SPR.anahtar === k) return HA_SPR;
+  HA_SPR.anahtar = k; HA_SPR.art = []; HA_SPR.eks = [];
+  for (const art of [true, false]) for (let n = 0; n < 8; n++) {
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"), q = haRenk(art, n / 7).join(","), a = 0.07 + 0.83 * (n / 7) * (n / 7);   // v18: zayif lekeler cok saydam
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, `rgba(${q},${a})`); gr.addColorStop(0.45, `rgba(${q},${(a * 0.6).toFixed(3)})`); gr.addColorStop(1, `rgba(${q},0)`);
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    (art ? HA_SPR.art : HA_SPR.eks).push(c);
+  }
+  return HA_SPR;
+}
+// kesirli konumda (katman i, sira r, adim c) ara deger; olcum olmayan yerde null
+function haOrnek(V, var_, i, r, c, R, A) {
+  const NZ = V.length, sn = (x, n) => Math.max(0, Math.min(n - 1, x));
+  const rn = Math.round(sn(r, R)), cn = Math.round(sn(c, A));
+  if (!var_[rn][cn]) return null;
+  const i0 = Math.min(NZ - 2, Math.floor(sn(i, NZ))), ti = sn(i, NZ) - i0;
+  const r0 = Math.min(R - 2, Math.floor(sn(r, R))), tr = sn(r, R) - r0;
+  const c0 = Math.min(A - 2, Math.floor(sn(c, A))), tc = sn(c, A) - c0;
+  const katman = k => {
+    if (!var_[r0][c0] || !var_[r0 + 1][c0] || !var_[r0][c0 + 1] || !var_[r0 + 1][c0 + 1]) return V[k][rn][cn];
+    const L = V[k];
+    return (L[r0][c0] * (1 - tr) + L[r0 + 1][c0] * tr) * (1 - tc) + (L[r0][c0 + 1] * (1 - tr) + L[r0 + 1][c0 + 1] * tr) * tc;
+  };
+  return katman(i0) * (1 - ti) + katman(i0 + 1) * ti;
+}
+function hacimCiz(g, W, H, A, R) {
+  duzen = null;
+  g.fillStyle = "#0a1220"; g.fillRect(0, 0, W, H);
+  if (R < 3 || A < 3) {
+    g.fillStyle = "#6f8ba3"; g.font = "18px system-ui"; g.textAlign = "center";
+    g.fillText(t("ha_az"), W / 2, H / 2); g.textAlign = "left"; return;
+  }
+  // fark matrisi (eksik kareler zemin kabul edilir, cizilmez)
+  const D = [], var_ = []; let top = 0;
+  for (let r = 0; r < R; r++) { const s = [], q = []; for (let c = 0; c < A; c++) { const v = fizDeger(r, c); s.push(v === undefined ? 0 : v - zemin); q.push(v !== undefined); top += v === undefined ? 0 : v * (r + 1) * (c + 3); } D.push(s); var_.push(q); }
+  const sm = S.siraCm / 100, am = S.adimCm / 100;
+  const anahtar = [R, A, sm, am, S.zikzak, S.siraDuz, S.filtre, Math.round(zemin * 10), Math.round(top)].join(",");
+  if (anahtar !== HA.anahtar || !HA.son) { HA.son = hacimHesap(D, R, A, sm, am); HA.anahtar = anahtar; }
+  const { zler, V } = HA.son, NZ = zler.length;
+  if (HA.dilim >= NZ) HA.dilim = -1;
+  // en buyuk mutlak deger ve en guclu nokta
+  let enb = 1e-9, en = null;
+  for (let i = 0; i < NZ; i++) for (let r = 0; r < R; r++) for (let c = 0; c < A; c++) {
+    if (!var_[r][c]) continue;
+    const a = Math.abs(V[i][r][c]); if (a > enb) { enb = a; en = { i, r, c }; }
+  }
+  // ara doldurulmus ornekler (veri degismedikce yeniden hesaplanmaz)
+  const f = R * A > 1500 ? 1 : 2;
+  if (HA_ORN.anahtar !== anahtar + "|" + f) {
+    HA_ORN.anahtar = anahtar + "|" + f; HA_ORN.f = f; HA_ORN.nok = [];
+    for (let k = 0; k <= (NZ - 1) * f; k++) for (let j = 0; j < R * f; j++) for (let n = 0; n < A * f; n++) {
+      const i = k / f, r = (j + 0.5) / f - 0.5, c = (n + 0.5) / f - 0.5;
+      const v = haOrnek(V, var_, i, r, c, R, A);
+      if (v !== null) HA_ORN.nok.push([i, r, c, v]);
+    }
+  }
+  const KAT = S.derinKat;
+  const gx = R * S.siraCm, gy = A * S.adimCm, mm = Math.max(gx, gy);
+  const sx = gx / mm, sy = gy / mm, wpm = 2 / (mm / 100);
+  const zw = zh => -zh * KAT * wpm * U3.abart;             // ham derinlik (m) -> dunya z
+  const zAt = i => zler[0] + i * (zler[1] - zler[0]);      // kesirli katman -> ham derinlik
+  const zMerkez = zw(zler[NZ - 1]) / 2;
+  const cY = Math.cos(U3.yaw), sY = Math.sin(U3.yaw), cP = Math.cos(U3.pitch), sP = Math.sin(U3.pitch);
+  const olc = Math.min(W, H) * 0.36 * U3.zoom, kam = 4.5;
+  const proj = (x, y, z) => {
+    z -= zMerkez;
+    const x1 = x * cY - y * sY, y1 = x * sY + y * cY;
+    const y2 = y1 * cP - z * sP, z2 = y1 * sP + z * cP;
+    const k = kam / (kam + y2);
+    return [W / 2 + x1 * olc * k, H / 2 - z2 * olc * k, y2, k];
+  };
+  const xR = r => sx * (1 - 2 * r / R), yA = c => sy * (2 * c / A - 1);   // sira 1 sagda, adim 1 onde
+  const yol = pts => { g.beginPath(); pts.forEach((p, n) => n ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); };
+  // yumusak duzlem: her kare fs x fs parcaya bolunur, renkler ara degerle
+  const fs = Math.max(1, Math.min(6, Math.floor(96 / Math.max(R, A))));
+  const duzlem = (zz, renkAl, al) => {
+    g.globalAlpha = al; g.lineWidth = 1;
+    for (let j = 0; j < R * fs; j++) for (let k = 0; k < A * fs; k++) {
+      const q = renkAl((j + 0.5) / fs - 0.5, (k + 0.5) / fs - 0.5); if (!q) continue;
+      g.fillStyle = g.strokeStyle = `rgb(${q[0]},${q[1]},${q[2]})`;
+      const r0 = j / fs, r1 = (j + 1) / fs, c0 = k / fs, c1 = (k + 1) / fs;
+      yol([proj(xR(r0), yA(c0), zz), proj(xR(r1), yA(c0), zz), proj(xR(r1), yA(c1), zz), proj(xR(r0), yA(c1), zz)]);
+      g.fill(); if (al >= 1) g.stroke();
+    }
+    g.globalAlpha = 1;
+  };
+  // yuzey degeri (ara degerli)
+  const yuzeyRenk = (r, c) => {
+    const sn = (x, n) => Math.max(0, Math.min(n - 1, x));
+    const rn = Math.round(sn(r, R)), cn = Math.round(sn(c, A));
+    if (fizDeger(rn, cn) === undefined) return null;
+    const r0 = Math.min(R - 2, Math.floor(sn(r, R))), tr = sn(r, R) - r0, c0 = Math.min(A - 2, Math.floor(sn(c, A))), tc = sn(c, A) - c0;
+    const q = [fizDeger(r0, c0), fizDeger(r0 + 1, c0), fizDeger(r0, c0 + 1), fizDeger(r0 + 1, c0 + 1)];
+    const v = q.some(x => x === undefined) ? fizDeger(rn, cn) : (q[0] * (1 - tr) + q[1] * tr) * (1 - tc) + (q[2] * (1 - tr) + q[3] * tr) * tc;
+    return renkDizi(v);
+  };
+  // derinlik cetveli
+  const cetZ = zler[NZ - 1] * KAT, adimC = cetZ > 4 ? 1 : 0.5;
+  const c0 = proj(sx, -sy, 0), c1 = proj(sx, -sy, zw(zler[NZ - 1]));
+  g.strokeStyle = "#6f8ba3"; g.lineWidth = 1; g.beginPath(); g.moveTo(c0[0], c0[1]); g.lineTo(c1[0], c1[1]); g.stroke();
+  g.fillStyle = "#6f8ba3"; g.font = "12px system-ui";
+  for (let z = adimC; z <= cetZ + 1e-6; z += adimC) {
+    const p = proj(sx, -sy, -z * wpm * U3.abart);
+    g.beginPath(); g.moveTo(p[0] - 5, p[1]); g.lineTo(p[0] + 5, p[1]); g.stroke();
+    g.fillText(rk(dec(z, 1) + " " + t("u_m")), p[0] + 8, p[1] + 4);
+  }
+  // lekeler
+  const esik = HA.esik / 100, lek = [], spr = haSprite();
+  for (const [i, r, c, v] of HA_ORN.nok) {
+    if (HA.dilim >= 0 && Math.abs(i - HA.dilim) < 1e-6) continue;
+    const q = Math.abs(v) / enb; if (q < esik) continue;
+    const p = proj(sx * (1 - 2 * (r + 0.5) / R), sy * (2 * (c + 0.5) / A - 1), zw(zAt(i)));
+    lek.push({ z: zAt(i), q, art: v > 0, p });
+  }
+  lek.sort((a, b) => (a.q - b.q) || (b.p[2] - a.p[2]));   // v18: zayiftan gucluye -> guclu cekirdek en ustte, ortada gorunur
+  const hucre = Math.min(2 * sx / R, 2 * sy / A) / f;
+  const lekeCiz = o => {
+    const rad = Math.max(3, 1.1 * hucre * olc * o.p[3]);
+    const u = Math.min(1, (o.q - esik) / Math.max(0.05, 1 - esik));
+    g.drawImage((o.art ? spr.art : spr.eks)[Math.min(7, Math.floor(u * 8))], o.p[0] - rad, o.p[1] - rad, rad * 2, rad * 2);
+  };
+  const dz = HA.dilim >= 0 ? zler[HA.dilim] : Infinity;
+  g.globalAlpha = HA.dilim >= 0 ? 0.3 : 1;
+  lek.filter(o => o.z > dz).forEach(lekeCiz);              // dilimin altindakiler (arkada)
+  g.globalAlpha = 1;
+  // secili dilim: o derinlikteki katmanin yumusatilmis haritasi
+  if (HA.dilim >= 0) {
+    const zz = zw(dz), L = HA.dilim;
+    duzlem(zz, (r, c) => { const v = haOrnek(V, var_, L, r, c, R, A); return v === null ? null : renkFark(v / enb * S.farkAralik); }, 1);
+    g.strokeStyle = "#ffe14a"; g.lineWidth = 2;
+    yol([proj(sx, -sy, zz), proj(-sx, -sy, zz), proj(-sx, sy, zz), proj(sx, sy, zz)]); g.stroke(); g.lineWidth = 1;
+  }
+  g.globalAlpha = HA.dilim >= 0 ? 0.3 : 1;
+  lek.filter(o => o.z <= dz).forEach(lekeCiz);             // dilimin ustundekiler (onde)
+  g.globalAlpha = 1;
+  // yuzey (yari saydam, yumusak) ve cerceve
+  duzlem(0, yuzeyRenk, 0.3);
+  g.strokeStyle = "#d8e8f2"; g.lineWidth = 1;
+  yol([proj(sx, -sy, 0), proj(-sx, -sy, 0), proj(-sx, sy, 0), proj(sx, sy, 0)]); g.stroke();
+  const alt = zw(zler[NZ - 1]);
+  g.strokeStyle = "rgba(111,139,163,.5)"; g.setLineDash([4, 6]);
+  yol([proj(sx, -sy, alt), proj(-sx, -sy, alt), proj(-sx, sy, alt), proj(sx, sy, alt)]); g.stroke();
+  for (const [x, y] of [[sx, -sy], [-sx, -sy], [-sx, sy], [sx, sy]]) { const a = proj(x, y, 0), b = proj(x, y, alt); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+  g.setLineDash([]);
+  // en guclu nokta isareti
+  let enYazi = "";
+  if (en && (lek.length || HA.dilim >= 0)) {
+    const p = proj(sx * (1 - 2 * (en.r + 0.5) / R), sy * (2 * (en.c + 0.5) / A - 1), zw(zler[en.i]));
+    g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath(); g.arc(p[0], p[1], 10, 0, 7); g.stroke(); g.lineWidth = 1;
+    enYazi = t("kose", en.r + 1, en.c + 1) + " ≈ " + m(zler[en.i] * KAT);
+    g.font = "bold 15px system-ui"; const tw = g.measureText(enYazi).width;
+    g.fillStyle = "rgba(10,18,32,.8)"; g.fillRect(p[0] + 14, p[1] - 12, tw + 10, 22);
+    g.fillStyle = "#ffe14a"; g.fillText(enYazi, p[0] + 19, p[1] + 4);
+  }
+  g.fillStyle = "#d8e8f2"; g.font = "13px system-ui";
+  const kose = [[sx, -sy, t("kose", 1, 1)], [-sx, -sy, t("kose", R, 1)], [sx, sy, t("kose", 1, A)], [-sx, sy, t("kose", R, A)]];
+  for (const [x, y, k] of kose) { const p = proj(x * 1.08, y * 1.08, 0); g.fillText(k, p[0] - 16, p[1] + 4); }
+  g.font = "12px system-ui";
+  if (R < 10 || A < 15) { g.fillStyle = "#e8a13a"; g.fillText(t("ha_kucuk"), 8, H - 26); }
+  g.fillStyle = "#6f8ba3";
+  const katY = Math.abs(KAT - 1) < 0.005 ? t("kalibre_yok") : t("katsayi", dec(KAT, 2));
+  g.fillText(lek.length || HA.dilim >= 0 ? t("ha_bilgi", katY, enYazi) : t("ha_yok"), 8, H - 8);
+  okCiz3D(g, W, H, proj);
+}
+
+// ======================= DERINLIK TAHMINI =======================
+// Fiziksel konumdaki deger: sira r, ekran sutunu c (sicramalar temizlenmis - 3D ve derinlik icin)
+function fizDeger(r, c) {
+  const sira = temizSir[r] || siralar[r]; if (!sira) return undefined;
+  const a = (S.zikzak && r % 2 === 1) ? (S.adimSayisi - 1 - c) : c;
+  return sira[a];
+}
+// Ham deger (dosyaya kaydederken - veri degistirilmez)
+function fizHam(r, c) {
+  const sira = siralar[r]; if (!sira) return undefined;
+  const a = (S.zikzak && r % 2 === 1) ? (S.adimSayisi - 1 - c) : c;
+  return sira[a];
+}
+function medyan(a) { const b = a.filter(v => v !== undefined).sort((x, y) => x - y); if (!b.length) return 0; const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; }
+
+// Yarim genislik: dizi, secilen indeks, adim (m), taban (verilmezse dizinin medyani)
+// v12: taban olarak CEKIM ZEMINI verilir (sira medyani anomalinin ustundeyken yuksek kalip derinligi az gosteriyordu)
+function yariGenislik(dizi, i, adimM, tabanVer) {
+  const sonuc = { dizi, i, adimM };
+  const tanimli = dizi.filter(v => v !== undefined).length;
+  if (tanimli < 3 || dizi[i] === undefined) return Object.assign(sonuc, { durum: "az" });
+  const taban = tabanVer !== undefined ? tabanVer : medyan(dizi), sapma = dizi[i] - taban;
+  Object.assign(sonuc, { taban, sapma });
+  if (Math.abs(sapma) < 8) return Object.assign(sonuc, { durum: "zayif" });
+  const isaret = Math.sign(sapma);
+  // tepe noktasini bul (secilen hucrenin cevresindeki en uc deger)
+  let t = i;
+  while (dizi[t - 1] !== undefined && isaret * (dizi[t - 1] - dizi[t]) > 0) t--;
+  while (dizi[t + 1] !== undefined && isaret * (dizi[t + 1] - dizi[t]) > 0) t++;
+  const yari = taban + (dizi[t] - taban) / 2;
+  const ustte = v => v !== undefined && isaret * (v - yari) > 0;
+  let j = t, kenarSol = false, kenarSag = false, sol, sag;
+  while (ustte(dizi[j - 1])) j--;
+  if (dizi[j - 1] === undefined) { sol = j - 0.5; kenarSol = true; }
+  else sol = j - (dizi[j] - yari) / (dizi[j] - dizi[j - 1]);
+  let k = t;
+  while (ustte(dizi[k + 1])) k++;
+  if (dizi[k + 1] === undefined) { sag = k + 0.5; kenarSag = true; }
+  else sag = k + (dizi[k] - yari) / (dizi[k] - dizi[k + 1]);
+  const fwhmAdim = sag - sol, fwhm = fwhmAdim * adimM;
+  const doyma = dizi.slice(j, k + 1).some(v => v >= 255 || v <= 0);
+  Object.assign(sonuc, { durum: "tamam", tepe: t, yari, sol, sag, fwhmAdim, fwhm, kenar: kenarSol || kenarSag, doyma });
+  if (fwhmAdim < 1) sonuc.durum = (kenarSol || kenarSag) ? "kenar" : "sig";
+  // ham (katsayisiz) degerler; katsayi derinlikHesap'ta uygulanir
+  sonuc.zAlt = Math.max(0, 0.5 * fwhm - adimM * 0.25);
+  sonuc.zUst = 0.65 * fwhm + adimM * 0.35;
+  sonuc.zOrta = (sonuc.zAlt + sonuc.zUst) / 2;
+  return sonuc;
+}
+// 1 m altinda cm, ustunde m (v13: dile gore birim ve rakam)
+function m(x) { return rk(x < 1 ? Math.round(x * 100) + " " + t("u_cm") : dec(x, 2) + " " + t("u_m")); }
+function aralik(orta, alt, ust) {
+  if (ust < 1) return rk(`≈ <b>${Math.round(orta * 100)} ${t("u_cm")}</b> (${Math.round(alt * 100)} – ${Math.round(ust * 100)} ${t("u_cm")})`);
+  return rk(`≈ <b>${dec(orta, 2)} ${t("u_m")}</b> (${dec(alt, 2)} – ${dec(ust, 2)} ${t("u_m")})`);
+}
+function yorum(s, ad) {
+  const K = S.derinKat;
+  if (s.durum === "az") return t("y_az", ad);
+  if (s.durum === "zayif") return t("y_zayif", ad, Math.round(s.sapma));
+  if (s.durum === "kenar") return t("y_kenar", ad);
+  if (s.durum === "sig") return t("y_sig", ad, m(s.adimM));
+  let y = t("y_tamam", ad, m(s.fwhm), aralik(s.zOrta * K, s.zAlt * K, s.zUst * K));
+  if (s.kenar) y += " · <span style='color:#e8a13a'>" + t("y_kenar_not") + "</span>";
+  if (s.doyma) y += " · " + t("y_doyma");
+  return y;
+}
+// Derinlik hesabi: iki yonde yarim genislik, kenara tasan yon ortalamaya girmez, katsayi uygulanir
+function derinlikHesap(r, c) {
+  const A = S.adimSayisi;
+  const R = siralar.filter(s => s.length).length;
+  const satir = []; for (let k = 0; k < A; k++) satir.push(fizDeger(r, k));
+  const sutunD = []; for (let k = 0; k < R; k++) sutunD.push(fizDeger(k, c));
+  const s1 = yariGenislik(satir, c, S.adimCm / 100, zemin);
+  const s2 = R >= 3 ? yariGenislik(sutunD, r, S.siraCm / 100, zemin) : { durum: "az" };
+  const tamam = [s1, s2].filter(s => s.durum === "tamam");
+  const temiz = tamam.filter(s => !s.kenar);
+  let kul = temiz.length ? temiz : tamam, not = "";
+  if (!temiz.length && tamam.length) { kul = [tamam.reduce((a, b) => (b.zOrta > a.zOrta ? b : a))]; not = t("not_kenar"); }
+  let ham = null;
+  if (kul.length) ham = {
+    orta: kul.reduce((t, s) => t + s.zOrta, 0) / kul.length,
+    alt: Math.min(...kul.map(s => s.zAlt)), ust: Math.max(...kul.map(s => s.zUst)),
+    genislik: kul.reduce((t, s) => t + s.fwhm, 0) / kul.length,
+  };
+  const K = S.derinKat;
+  const sonuc = ham ? { orta: ham.orta * K, alt: ham.alt * K, ust: ham.ust * K, genislik: ham.genislik } : null;
+  return { s1, s2, ham, sonuc, not, sig: s1.durum === "sig" || s2.durum === "sig" };
+}
+let sonDerin = null;   // kalibrasyon icin son hesap
+function derinlikAnaliz(r, c) {
+  if (fizDeger(r, c) === undefined) return;
+  secim = { r, c }; izgaraCiz();
+  const h = derinlikHesap(r, c), { s1, s2 } = h;
+  sonDerin = { r, c, ham: h.ham };
+  let ana;
+  if (h.sonuc) ana = aralik(h.sonuc.orta, h.sonuc.alt, h.sonuc.ust);
+  else if (h.sig) ana = t("cok_sig");
+  else ana = t("anomali_yok");
+  const v = fizDeger(r, c);
+  document.getElementById("derinSonuc").innerHTML = t("d_sonuc", r + 1, c + 1, v, ana);
+  const katYazi = Math.abs(S.derinKat - 1) < 0.005 ? rk(dec(1, 2)) + " (" + t("kalibre_yok") + ")" : t("kat_kalibreli", dec(S.derinKat, 2));
+  document.getElementById("derinDetay").innerHTML =
+    "• " + yorum(s1, t("yon_sira", S.adimCm)) + "<br>• " + yorum(s2, t("yon_aras", S.siraCm)) +
+    (h.not ? "<br>• <span style='color:#e8a13a'>" + h.not + "</span>" : "") +
+    "<br>• " + t("d_zemin", Math.round(zemin), katYazi) +
+    (YON.deg !== null ? "<br>• " + t("d_yon", yonYazi(YON.deg)) : "") +
+    "<br>• " + t("d_lejant") +
+    (dipolYakin(r, c) ? "<br>• <span style='color:#e8a13a'>" + t("d_dipol") + "</span>" : "");
+  document.getElementById("dGercek").value = "";
+  document.getElementById("mDerin").classList.add("acik");
+  requestAnimationFrame(() => profilCiz([s1, s2]));
+}
+function profilCiz(liste) {
+  const c = document.getElementById("cProfil"), g = c.getContext("2d");
+  const r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = r.width * d; c.height = r.height * d; g.setTransform(d, 0, 0, d, 0, 0);
+  const W = r.width, H = r.height;
+  g.fillStyle = "#0a1220"; g.fillRect(0, 0, W, H);
+  const gosterilecek = liste.filter(s => s.dizi && s.dizi.length);
+  const yh = H / Math.max(1, gosterilecek.length);
+  gosterilecek.forEach((s, n) => {
+    const y0 = n * yh, pad = 18, N = s.dizi.length;
+    const tan = s.dizi.filter(v => v !== undefined);
+    let lo = Math.min(...tan), hi = Math.max(...tan); const ek = Math.max(8, (hi - lo) * 0.15); lo = Math.max(0, lo - ek); hi = Math.min(255, hi + ek);
+    const X = i => 30 + (i + .5) * (W - 40) / N, Y = v => y0 + yh - pad - ((v - lo) / (hi - lo)) * (yh - 2 * pad);
+    g.fillStyle = "#6f8ba3"; g.font = "11px system-ui"; g.fillText(rk(Math.round(hi)), 2, y0 + pad + 4); g.fillText(rk(Math.round(lo)), 2, y0 + yh - pad);
+    g.fillStyle = "#6f8ba3"; g.font = "12px system-ui";
+    g.fillText(n === 0 ? t("p_sira") : t("p_aras"), 34, y0 + 14);
+    g.strokeStyle = "#1e3a52"; g.strokeRect(30, y0 + pad / 2, W - 40, yh - pad);
+    if (s.durum === "tamam" || s.durum === "sig") {
+      g.fillStyle = "rgba(255,225,74,.18)";
+      g.fillRect(X(s.sol), y0 + pad / 2, (s.sag - s.sol) * (W - 40) / N, yh - pad);
+    }
+    if (s.taban !== undefined) {
+      g.strokeStyle = "#3fd17a"; g.lineWidth = 2; g.beginPath(); g.moveTo(30, Y(s.taban)); g.lineTo(W - 10, Y(s.taban)); g.stroke();
+      if (s.yari !== undefined) { g.setLineDash([6, 5]); g.strokeStyle = "#ffe14a"; g.beginPath(); g.moveTo(30, Y(s.yari)); g.lineTo(W - 10, Y(s.yari)); g.stroke(); g.setLineDash([]); }
+    }
+    g.lineWidth = 3;
+    for (let i = 1; i < N; i++) {
+      if (s.dizi[i - 1] === undefined || s.dizi[i] === undefined) continue;
+      g.strokeStyle = renk(s.dizi[i]); g.beginPath(); g.moveTo(X(i - 1), Y(s.dizi[i - 1])); g.lineTo(X(i), Y(s.dizi[i])); g.stroke();
+    }
+    for (let i = 0; i < N; i++) if (s.dizi[i] !== undefined) { g.fillStyle = i === s.i ? "#fff" : renk(s.dizi[i]); g.beginPath(); g.arc(X(i), Y(s.dizi[i]), i === s.i ? 6 : 3, 0, 7); g.fill(); }
+    g.lineWidth = 1;
+  });
+}
+// Izgaraya dokununca hucreyi bul
+cI.addEventListener("pointerup", e => {
+  if (donen() || !duzen) return;
+  const b = cI.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  let r, c;
+  if (duzen.mod === "izgara") {
+    r = duzen.bas + Math.floor(y / duzen.ch); c = Math.floor(x / duzen.cw);
+  } else {
+    if (x < duzen.x0 || x > duzen.x0 + duzen.w || y < duzen.y0 || y > duzen.y0 + duzen.h) return;
+    r = duzen.R - 1 - Math.floor((x - duzen.x0) / duzen.w * duzen.R); c = duzen.A - 1 - Math.floor((y - duzen.y0) / duzen.h * duzen.A);
+  }
+  if (c < 0 || c >= S.adimSayisi || r < 0 || r >= siralar.length) return;
+  derinlikAnaliz(r, c);
+});
+
+// ======================= G3D (GTR uyumlu dosya) =======================
+// Bicim (cozuldu): 4411 baytlik baslik + 36 baytlik kayitlar: float32 x9 = [deger, x, y, 0,0,0,0,0,0]
+// x = sira*4 + (0..3) (her sira 4 kez yazilir), y = adim. Baslikta 173: zikzak (1/0), 175: int32 adim sayisi.
+// Baslik sablonu kullanicinin kendi .g3d dosyasindan alinir ve sadece bu tarayicida saklanir.
+const G3D_BASLIK = 4411;
+function b64(u8) { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
+function unb64(t) { const s = atob(t), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
+function sablonAl() { try { const t = localStorage.getItem("g3d_sablon"); return t ? unb64(t) : null; } catch (e) { return null; } }
+
+function g3dKaydet() {
+  const sablon = sablonAl();
+  if (!sablon) { alert(t("g3d_sablon")); return; }
+  const A = S.adimSayisi, tam = siralar.filter(s => s.length === A), R = tam.length;
+  if (!R) { mesaj(t("g3d_yok"), "#e0555f"); return; }
+  const buf = new ArrayBuffer(G3D_BASLIK + R * 4 * A * 36), u8 = new Uint8Array(buf), dv = new DataView(buf);
+  u8.set(sablon.subarray(0, G3D_BASLIK));
+  dv.setUint8(173, S.zikzak ? 1 : 0);
+  dv.setInt32(175, A, true);
+  let p = G3D_BASLIK;
+  for (let x = 0; x < R * 4; x++) {
+    const r = x >> 2;
+    for (let k = 0; k < A; k++) {
+      const yy = (S.zikzak && x % 2 === 1) ? (A - 1 - k) : k;
+      dv.setFloat32(p, fizHam(r, yy), true); dv.setFloat32(p + 4, x, true); dv.setFloat32(p + 8, yy, true);
+      p += 36;
+    }
+  }
+  const d = new Date(), z = n => String(n).padStart(2, "0");
+  const ad = `gladiator_cekim${cekimNo}_${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}.g3d`;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([buf], { type: "application/octet-stream" }));
+  a.download = ad; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  mesaj(t("g3d_ok", R, A));
+}
+
+// CSV: kendi kaydettigimiz bicim "sira,adim,ekran_sutun,deger" (ekran_sutun = fiziksel konum)
+// ya da sade "sira,adim,deger". Siralar fiziksel konumdan, gecerli zikzak ayarina gore kurulur.
+function csvAc(dosya) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    const satirlar = String(fr.result).split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+    if (!satirlar.length) { alert(t("csv_bos")); return; }
+    const bas = satirlar[0].toLowerCase().split(/[;,\t]/).map(x => x.trim());
+    const baslikVar = isNaN(parseFloat(bas[0]));
+    const iS = baslikVar ? bas.indexOf("sira") : 0, iA = baslikVar ? bas.indexOf("adim") : 1;
+    const iC = baslikVar ? bas.indexOf("ekran_sutun") : -1;
+    const iV = baslikVar ? bas.indexOf("deger") : (bas.length >= 4 ? 3 : 2);
+    if (iS < 0 || iA < 0 || iV < 0) { alert(t("csv_sutun")); return; }
+    const kayit = [];
+    let R = 0, A = 0;
+    for (const sat of satirlar.slice(baslikVar ? 1 : 0)) {
+      if (sat.startsWith("#yon")) { const q = sat.split(","); const d = parseFloat(q[1]); if (d >= 0 && d < 360) { YON.deg = d; YON.sol = q[2] !== "0"; yonKaydet(); butonlar(); } continue; }
+      const p = sat.split(/[;,\t]/);
+      const r = parseInt(p[iS], 10) - 1, a = parseInt(p[iA], 10) - 1, v = parseFloat(p[iV]);
+      const c = iC >= 0 ? parseInt(p[iC], 10) - 1 : a;
+      if (!(r >= 0 && a >= 0 && c >= 0 && v >= 0 && v <= 255)) continue;
+      kayit.push([r, c, Math.round(v)]); R = Math.max(R, r + 1); A = Math.max(A, a + 1, c + 1);
+    }
+    if (!kayit.length) { alert(t("csv_veri_yok")); return; }
+    A = Math.min(A, 500);
+    S.adimSayisi = A; ayarKaydet(); butonlar();
+    temizle();
+    const fizMat = Array.from({ length: R }, () => new Array(A).fill(undefined));
+    for (const [r, c, v] of kayit) if (c < A) fizMat[r][c] = v;
+    siralar = [];
+    for (let r = 0; r < R; r++) {
+      const gelis = [];
+      for (let k = 0; k < A; k++) { const c = (S.zikzak && r % 2 === 1) ? (A - 1 - k) : k; if (fizMat[r][c] === undefined) break; gelis.push(fizMat[r][c]); }
+      siralar.push(gelis);
+    }
+    if (siralar[siralar.length - 1].length >= A) siralar.push([]);
+    siralar.flat().forEach(v => { toplam += v; sayi++; grafik.push(v); });
+    if (grafik.length > GR_N) grafik = grafik.slice(-GR_N);
+    sonDeger = -1;
+    grafikCiz(); izgaraCiz(); baslikGuncelle();
+    mesaj(t("csv_ok", R, A));
+  };
+  fr.readAsText(dosya);
+}
+
+function g3dAc(dosya) {
+  const fr = new FileReader();
+  fr.onload = () => {
+    const u8 = new Uint8Array(fr.result), dv = new DataView(fr.result);
+    const imza = String.fromCharCode(...u8.subarray(1, 6));
+    if (imza !== "FSF.2" || u8.length < G3D_BASLIK + 36) { alert(t("g3d_tanimsiz")); return; }
+    try { localStorage.setItem("g3d_sablon", b64(u8.subarray(0, G3D_BASLIK))); } catch (e) {}
+    // Noktalari oku. GTR'de enterpolasyon acikken kaydedilen dosyalarda koordinatlar
+    // yarim adimli olur (0, 0.5, 1.5 ...): bu durumda asil adim noktalari aradeger ile geri bulunur.
+    const n = Math.floor((u8.length - G3D_BASLIK) / 36);
+    const nok = new Map(), xsK = new Set(), ysK = new Set(); let maxX = 0, maxY = 0, kesirli = false;
+    for (let i = 0; i < n; i++) {
+      const p = G3D_BASLIK + i * 36;
+      const v = dv.getFloat32(p, true), x = dv.getFloat32(p + 4, true), y = dv.getFloat32(p + 8, true);
+      if (!(v >= 0 && v <= 255) || !(x >= 0 && x <= 4000) || !(y >= 0 && y <= 500)) continue;
+      if (x !== Math.round(x) || y !== Math.round(y)) kesirli = true;
+      nok.set(x + "," + y, v); xsK.add(x); ysK.add(y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+    const xs = [...xsK].sort((a, b) => a - b), ys = [...ysK].sort((a, b) => a - b);
+    const komsu = (dizi, t) => {             // t'yi saran iki deger ve agirlik
+      let i = 0; while (i < dizi.length - 2 && dizi[i + 1] < t) i++;
+      const a = dizi[i], b = dizi[Math.min(i + 1, dizi.length - 1)];
+      return [a, b, b > a ? Math.max(0, Math.min(1, (t - a) / (b - a))) : 0];
+    };
+    const oku = (X, Y) => {
+      if (!kesirli) return nok.get(X + "," + Y);
+      const [x1, x2, tx] = komsu(xs, X), [y1, y2, ty] = komsu(ys, Y);
+      const q = [nok.get(x1 + "," + y1), nok.get(x2 + "," + y1), nok.get(x1 + "," + y2), nok.get(x2 + "," + y2)];
+      if (q.some(v => v === undefined)) return nok.get(x1 + "," + y1);
+      return (q[0] * (1 - tx) + q[1] * tx) * (1 - ty) + (q[2] * (1 - tx) + q[3] * tx) * ty;
+    };
+    let A = dv.getInt32(175, true); if (!(A > 0 && A <= 500)) A = Math.round(maxY) + 1;
+    const R = Math.floor(maxX / 4) + 1;
+    const dosyaZik = u8[173] === 1;           // GTR'nin kayittaki tarama ayari
+    S.adimSayisi = Math.min(A, 500); S.zikzak = dosyaZik; ayarKaydet(); butonlar();
+    temizle();
+    siralar = [];
+    for (let r = 0; r < R; r++) {
+      const fiz = []; for (let k = 0; k < A; k++) fiz.push(oku(r * 4, k));
+      const gelis = (dosyaZik && r % 2 === 1) ? fiz.slice().reverse() : fiz;
+      siralar.push(gelis.map(v => v === undefined ? 0 : Math.round(v)));
+    }
+    siralar.push([]);
+    siralar.flat().forEach(v => { toplam += v; sayi++; grafik.push(v); });
+    if (grafik.length > GR_N) grafik = grafik.slice(-GR_N);
+    sonDeger = -1;
+    grafikCiz(); izgaraCiz(); baslikGuncelle();
+    mesaj(t("g3d_acildi", R, A, dosyaZik ? t("zikzak") : t("paralel"), kesirli ? " · " + t("enterp") : ""));
+  };
+  fr.readAsArrayBuffer(dosya);
+}
+
+// ======================= ADIM TUS TAKIMI =======================
+let tusDeger = "";
+function tusTakimiAc() {
+  tusDeger = String(S.adimSayisi); document.getElementById("tusEkran").textContent = rk(tusDeger);
+  document.getElementById("mAdim").classList.add("acik");
+}
+(function tusOlustur() {
+  const kutu = document.getElementById("tuslar");
+  ["1","2","3","4","5","6","7","8","9","SİL","0","TAMAM"].forEach(k => {
+    const b = document.createElement("button"); b.className = "btn tus" + (k === "TAMAM" ? " ana" : ""); b.dataset.k = k; b.textContent = tusEtiket(k);
+    if (k === "SİL" || k === "TAMAM") b.style.fontSize = "18px";
+    b.onclick = () => {
+      if (k === "SİL") tusDeger = tusDeger.slice(0, -1);
+      else if (k === "TAMAM") {
+        const n = parseInt(tusDeger, 10);
+        if (n >= 2 && n <= 120) {
+          S.adimSayisi = n; ayarKaydet(); butonlar();
+          siralar = [[]]; toplam = 0; sayi = 0; izgaraCiz(); baslikGuncelle();
+          document.getElementById("mAdim").classList.remove("acik");
+        } else { document.getElementById("tusEkran").textContent = t("tus_aralik"); tusDeger = ""; return; }
+        return;
+      } else if (tusDeger.length < 3) tusDeger = (tusDeger === "0" ? "" : tusDeger) + k;
+      document.getElementById("tusEkran").textContent = rk(tusDeger || "_");
+    };
+    kutu.appendChild(b);
+  });
+  document.getElementById("mAdim").onclick = e => { if (e.target.id === "mAdim") e.target.classList.remove("acik"); };
+})();
+
+// ======================= BUTONLAR =======================
+const $ = id => document.getElementById(id);
+$("bBaglan").onclick = baglan;
+$("bTemizle").onclick = () => { sesHazirla(); temizle(); };
+$("bSira").onclick = () => {
+  sesHazirla();
+  if (siralar[siralar.length - 1].length > 0) { siraIlerle(); sesCal("sira", true); izgaraCiz(); baslikGuncelle(); }
+};
+$("bAdim").onclick = tusTakimiAc;
+$("bZik").onclick = () => { S.zikzak = !S.zikzak; ayarKaydet(); butonlar(); izgaraCiz(); };
+// SABIT -> OTO -> FARK -> SABIT
+$("bSkala").onclick = () => { S.skala = { sabit: "oto", oto: "fark", fark: "sabit" }[S.skala] || "sabit"; ayarKaydet(); butonlar(); izgaraCiz(); grafikCiz(); };
+$("aFiltre").onclick = () => { S.filtre = !S.filtre; ayarKaydet(); butonlar(); izgaraCiz(); grafikCiz(); };
+$("aSiraDuz").onclick = () => { S.siraDuz = !S.siraDuz; ayarKaydet(); butonlar(); izgaraCiz(); };
+
+// ---- derinlik kalibrasyonu: secili anomalinin gercek derinligi girilir, katsayi hesaplanir
+$("dKalibre").onclick = () => {
+  const cm = parseFloat($("dGercek").value);
+  if (!(cm >= 10 && cm <= 2000)) { alert(t("kal_cm_gir")); return; }
+  if (!sonDerin || !sonDerin.ham) { alert(t("kal_hesap_yok")); return; }
+  const k = (cm / 100) / sonDerin.ham.orta;
+  if (!(k >= 0.2 && k <= 8)) { alert(t("kal_uc", dec(k, 2))); return; }
+  S.derinKat = k; ayarKaydet(); butonlar();
+  derinlikAnaliz(sonDerin.r, sonDerin.c);
+  mesaj(t("kal_ok", dec(k, 2)));
+};
+$("aKatSifir").onclick = () => { S.derinKat = 1; ayarKaydet(); butonlar(); izgaraCiz(); mesaj(t("kat_sifir")); };
+
+// ---- YON: tablet pusulasi (Android Chrome: deviceorientationabsolute)
+let yonDinle = null, yonOrnek = [];
+function ekranAci() { return (screen.orientation && typeof screen.orientation.angle === "number") ? screen.orientation.angle : (window.orientation || 0); }
+function yonOrtalama(d) { let x = 0, y = 0; d.forEach(a => { x += Math.cos(a * Math.PI / 180); y += Math.sin(a * Math.PI / 180); }); return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360; }
+function yonOlay(e) {
+  let h = null;
+  if (typeof e.webkitCompassHeading === "number") h = e.webkitCompassHeading + ekranAci();
+  else if (e.alpha !== null && e.alpha !== undefined && (e.absolute || e.type === "deviceorientationabsolute")) h = 360 - e.alpha + ekranAci();
+  if (h === null) return;
+  yonOrnek.push(((h % 360) + 360) % 360); if (yonOrnek.length > 15) yonOrnek.shift();
+  $("yonCanli").textContent = yonYazi(yonOrtalama(yonOrnek));
+}
+async function yonAc() {
+  $("ySol").textContent = YON.sol ? t("solunda") : t("saginda");
+  $("yElle").value = YON.deg !== null ? Math.round(YON.deg) : "";
+  $("yonCanli").textContent = t("pusula_bekle");
+  yonOrnek = [];
+  $("mYon").classList.add("acik");
+  try { if (typeof DeviceOrientationEvent !== "undefined" && DeviceOrientationEvent.requestPermission) await DeviceOrientationEvent.requestPermission(); } catch (e) {}
+  yonDinle = ("ondeviceorientationabsolute" in window) ? "deviceorientationabsolute" : "deviceorientation";
+  window.addEventListener(yonDinle, yonOlay);
+  setTimeout(() => { if (!yonOrnek.length && $("mYon").classList.contains("acik")) $("yonCanli").textContent = t("pusula_yok"); }, 2500);
+}
+function yonKapat() { if (yonDinle) window.removeEventListener(yonDinle, yonOlay); yonDinle = null; $("mYon").classList.remove("acik"); }
+function yonAyarla(d) { YON.deg = ((d % 360) + 360) % 360; yonKaydet(); butonlar(); izgaraCiz(); mesaj(t("m_yon", yonYazi(YON.deg))); }
+$("bYon").onclick = yonAc;
+$("yKaydet").onclick = () => { if (!yonOrnek.length) { alert(t("pusula_okunamadi")); return; } yonAyarla(yonOrtalama(yonOrnek)); yonKapat(); };
+$("yElleK").onclick = () => { const d = parseFloat($("yElle").value); if (!(d >= 0 && d < 360)) { alert(t("derece_gir")); return; } yonAyarla(d); yonKapat(); };
+$("ySol").onclick = () => { YON.sol = !YON.sol; yonKaydet(); $("ySol").textContent = YON.sol ? t("solunda") : t("saginda"); izgaraCiz(); };
+$("ySil").onclick = () => { YON.deg = null; yonKaydet(); butonlar(); izgaraCiz(); yonKapat(); };
+$("yKapat").onclick = yonKapat;
+$("mYon").onclick = e => { if (e.target.id === "mYon") yonKapat(); };
+// IZGARA -> GTR -> 3D -> IZGARA
+$("bGorunum").onclick = () => {
+  // IZGARA -> GTR -> 3D -> YERALTI -> HACIM -> IZGARA
+  if (S.hacim) { S.hacim = false; S.yeralti = false; S.uc = false; S.gtrGorunum = false; }
+  else if (S.yeralti) { S.yeralti = false; S.hacim = true; }
+  else if (S.uc) { S.uc = false; S.yeralti = true; }
+  else if (S.gtrGorunum) { S.uc = true; }
+  else { S.gtrGorunum = true; }
+  ayarKaydet(); butonlar(); izgaraCiz(); grafikCiz();
+};
+$("u3Az").onclick = () => { U3.abart = Math.max(0.2, U3.abart / 1.3); izgaraCiz(); };
+$("u3Cok").onclick = () => { U3.abart = Math.min(5, U3.abart * 1.3); izgaraCiz(); };
+$("u3Sifir").onclick = () => { U3.yaw = -0.25; U3.pitch = 0.95; U3.zoom = 1; U3.abart = 1; izgaraCiz(); };
+// v16: HACIM dugmeleri
+$("haDilim").onclick = () => { const n = HA.son ? HA.son.zler.length : 0; HA.dilim = HA.dilim + 1 >= n ? -1 : HA.dilim + 1; izgaraCiz(); butonlar(); };
+$("haEsik").onclick = () => { const L = [20, 30, 45, 60]; HA.esik = L[(L.indexOf(HA.esik) + 1) % L.length]; izgaraCiz(); butonlar(); };
+$("bSes").onclick = () => { sesHazirla(); S.ses = !S.ses; ayarKaydet(); butonlar(); if (S.ses) sesCal("tik", false); };
+$("bKaydet").onclick = kaydet;
+$("bG3d").onclick = g3dKaydet;
+$("bAc").onclick = () => $("dosyaSec").click();
+$("dosyaSec").onchange = e => { const f = e.target.files[0]; if (f) { if (/\.csv$/i.test(f.name)) csvAc(f); else g3dAc(f); } e.target.value = ""; };
+$("dKapat").onclick = () => $("mDerin").classList.remove("acik");
+$("mDerin").onclick = e => { if (e.target.id === "mDerin") e.target.classList.remove("acik"); };
+$("bAyar").onclick = () => { $("aBos").value = S.bosEsik; $("aMet").value = S.metEsik; $("aAdimCm").value = S.adimCm; $("aSiraCm").value = S.siraCm; $("aFark").value = S.farkAralik; $("mAyar").classList.add("acik"); };
+$("aTik").onclick = () => { S.tik = !S.tik; butonlar(); };
+$("aDemo").onclick = demo;
+// v13: dil secimi TR -> AR -> EN -> TR
+$("aDil").onclick = () => { S.dil = { tr: "ar", ar: "en", en: "tr" }[S.dil] || "tr"; ayarKaydet(); dilUygula(); };
+$("aTamam").onclick = () => {
+  const b = parseInt($("aBos").value, 10), m = parseInt($("aMet").value, 10);
+  if (!isNaN(b)) S.bosEsik = Math.max(0, Math.min(100, b));
+  if (!isNaN(m)) S.metEsik = Math.max(150, Math.min(255, m));
+  const ac = parseInt($("aAdimCm").value, 10), sc = parseInt($("aSiraCm").value, 10);
+  if (ac >= 5 && ac <= 300) S.adimCm = ac;
+  if (sc >= 5 && sc <= 300) S.siraCm = sc;
+  const fa = parseInt($("aFark").value, 10);
+  if (fa >= 3 && fa <= 120) S.farkAralik = fa;
+  ayarKaydet(); $("mAyar").classList.remove("acik"); grafikCiz(); izgaraCiz();
+};
+$("mAyar").onclick = e => { if (e.target.id === "mAyar") e.target.classList.remove("acik"); };
+
+dilUygula();
+
+// ======================= AR (v14): cekimi kamerayla gercek zemine oturtma =======================
+// WebXR immersive-ar + hit-test (ARCore). Disaridan kutuphane yok, internetsiz calisir.
+// Yerlesim: dokunulan nokta = S1-A1 kosesi, ileri = kameranin baktigi yatay yon (↶ ↷ ile hizalanir),
+// sonraki siralar YON penceresindeki SOLUNDA/SAGINDA ayarina gore. Renkler secili skaladan gelir.
+const AR = { oturum: null, gl: null, prog: null, loc: {}, tampon: null, ref: null, goz: null, hit: null,
+             halkaM: null, sonGoz: null, koken: null, ileri: null, dizi: [], ustYazi: "" };
+const AR_VS = "attribute vec3 p; attribute vec4 c; uniform mat4 P, V, M; varying vec4 vc;" +
+              "void main(){ gl_Position = P * V * M * vec4(p, 1.0); vc = c; }";
+const AR_FS = "precision mediump float; varying vec4 vc; void main(){ gl_FragColor = vc; }";
+const AR_BIRIM = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
+function arGlHazirla(canvas) {
+  const gl = AR.gl = canvas.getContext("webgl", { xrCompatible: true, alpha: true, antialias: true });
+  const sh = (tip, kod) => { const s = gl.createShader(tip); gl.shaderSource(s, kod); gl.compileShader(s); return s; };
+  const p = AR.prog = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, AR_VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, AR_FS));
+  gl.linkProgram(p); gl.useProgram(p);
+  AR.loc = { p: gl.getAttribLocation(p, "p"), c: gl.getAttribLocation(p, "c"),
+             P: gl.getUniformLocation(p, "P"), V: gl.getUniformLocation(p, "V"), M: gl.getUniformLocation(p, "M") };
+  AR.tampon = gl.createBuffer();
+}
+function arCiz(dizi, M) {
+  const gl = AR.gl, L = AR.loc;
+  if (!dizi.length) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, AR.tampon);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(dizi), gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(L.p); gl.vertexAttribPointer(L.p, 3, gl.FLOAT, false, 28, 0);
+  gl.enableVertexAttribArray(L.c); gl.vertexAttribPointer(L.c, 4, gl.FLOAT, false, 28, 12);
+  gl.uniformMatrix4fv(L.M, false, M || AR_BIRIM);
+  gl.drawArrays(gl.TRIANGLES, 0, dizi.length / 7);
+}
+function arDortgen(d, a, b, c, e, renk) { for (const q of [a, b, c, a, c, e]) d.push(q[0], q[1], q[2], ...renk); }
+const AR_HALKA = (() => {
+  const d = [], n = 40, r1 = 0.07, r2 = 0.10;
+  for (let i = 0; i < n; i++) {
+    const a1 = i / n * Math.PI * 2, a2 = (i + 1) / n * Math.PI * 2, q = (r, a) => [Math.cos(a) * r, 0, Math.sin(a) * r];
+    arDortgen(d, q(r1, a1), q(r2, a1), q(r2, a2), q(r1, a2), [1, 1, 1, 0.9]);
+  }
+  return d;
+})();
+// cekim boyutu: dolu siralar
+function arBoyut() { return { R: siralar.filter(s => s.length).length, A: S.adimSayisi }; }
+function arIzgaraKur() {
+  const d = AR.dizi = [];
+  if (!AR.koken) return;
+  veriYenile();
+  const { R, A } = arBoyut(), am = S.adimCm / 100, sm = S.siraCm / 100, o = AR.koken, f = AR.ileri;
+  const sag = [-f[2], 0, f[0]], yan = YON.sol ? [-sag[0], 0, -sag[2]] : sag, y = o[1] + 0.004;
+  const N = (u, v) => [o[0] + f[0] * u + yan[0] * v, y, o[2] + f[2] * u + yan[2] * v];
+  const bos = 0.008;
+  arDortgen(d, N(0, 0), N(A * am, 0), N(A * am, R * sm), N(0, R * sm), [0.04, 0.07, 0.12, 0.45]);
+  for (let r = 0; r < R; r++) for (let c = 0; c < A; c++) {
+    const v = fizDeger(r, c); if (v === undefined) continue;
+    const a = (S.zikzak && r % 2 === 1) ? (A - 1 - c) : c;                 // gelis sirasindaki adim (sicrama bilgisi icin)
+    const renk = (sicrama[r] && sicrama[r][a]) ? [0.45, 0.5, 0.56] : renkDizi(v).map(x => x / 255);
+    arDortgen(d, N(c * am + bos, r * sm + bos), N((c + 1) * am - bos, r * sm + bos), N((c + 1) * am - bos, (r + 1) * sm - bos), N(c * am + bos, (r + 1) * sm - bos), [renk[0], renk[1], renk[2], 0.62]);
+  }
+  arDortgen(d, N(-0.05, -0.05), N(0.05, -0.05), N(0.05, 0.05), N(-0.05, 0.05), [1, 1, 1, 0.95]);   // S1-A1 kosesi
+  arDortgen(d, N(0.15, -0.135), N(0.45, -0.135), N(0.45, -0.105), N(0.15, -0.105), [1, 0.88, 0.29, 0.95]);   // yuruyus oku
+  for (const q of [N(0.45, -0.17), N(0.55, -0.12), N(0.45, -0.07)]) d.push(q[0], q[1], q[2], 1, 0.88, 0.29, 0.95);
+  // belirgin anomaliler: dikey cubuk (kirmizi: arti, mavi: eksi)
+  const an = (R >= 2 && A >= 2) ? anomaliBul(R, A) : [];
+  an.forEach((x, i) => {
+    const m0 = N((x.c + 0.5) * am, (x.r + 0.5) * sm), w = i ? 0.012 : 0.018;
+    const hY = Math.min(0.7, 0.25 + 0.35 * Math.abs(x.d) / Math.max(1, S.farkAralik));
+    const rk_ = x.d > 0 ? [0.92, 0.15, 0.1, 0.95] : [0.15, 0.4, 0.95, 0.95];
+    for (const [dx, dz] of [[w, 0], [0, w]]) arDortgen(d, [m0[0] - dx, y, m0[2] - dz], [m0[0] + dx, y, m0[2] + dz], [m0[0] + dx, y + hY, m0[2] + dz], [m0[0] - dx, y + hY, m0[2] - dz], rk_);
+  });
+  AR.ustYazi = an.length ? t("ar_anomali", t("kose", an[0].r + 1, an[0].c + 1), m(an[0].h.sonuc.orta)) : t("ar_anomali_yok");
+}
+function arDondur(derece) {
+  if (!AR.ileri) return;
+  const a = derece * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), f = AR.ileri;
+  AR.ileri = [f[0] * c + f[2] * s, 0, -f[0] * s + f[2] * c];
+  arIzgaraKur(); arUst(AR.ustYazi);
+}
+function arUst(yazi) { document.getElementById("arUst").textContent = yazi; }
+async function arBaslat() {
+  sesHazirla();
+  const { R, A } = arBoyut();
+  if (!R || siralar.flat().length < 2) { mesaj(t("ar_veri_yok"), "#e0555f"); return; }
+  if (!navigator.xr || !(await navigator.xr.isSessionSupported("immersive-ar").catch(() => false))) { alert(t("ar_yok")); return; }
+  AR.koken = null; AR.ileri = null; AR.dizi = []; AR.halkaM = null;
+  try {
+    AR.oturum = await navigator.xr.requestSession("immersive-ar", {
+      requiredFeatures: ["hit-test"], optionalFeatures: ["dom-overlay"], domOverlay: { root: document.getElementById("arOvl") } });
+  } catch (e) { alert(t("ar_basarisiz", e.message)); return; }
+  document.getElementById("arOvl").classList.add("acik"); arUst(t("ar_ariyor"));
+  arGlHazirla(document.createElement("canvas"));
+  await AR.gl.makeXRCompatible();
+  AR.oturum.updateRenderState({ baseLayer: new XRWebGLLayer(AR.oturum, AR.gl) });
+  AR.ref = await AR.oturum.requestReferenceSpace("local");
+  AR.goz = await AR.oturum.requestReferenceSpace("viewer");
+  AR.hit = await AR.oturum.requestHitTestSource({ space: AR.goz });
+  AR.oturum.addEventListener("select", arDokunma);
+  AR.oturum.addEventListener("end", () => {
+    document.getElementById("arOvl").classList.remove("acik"); AR.oturum = null; AR.hit = null;
+    mesaj(t("ar_kapandi")); ekranAcikTut();
+  });
+  AR.oturum.requestAnimationFrame(arKare);
+}
+function arDokunma() {
+  if (AR.koken || !AR.halkaM) return;
+  const h = AR.halkaM; AR.koken = [h[12], h[13], h[14]];
+  let fx = 0, fz = -1;
+  if (AR.sonGoz) { fx = -AR.sonGoz[8]; fz = -AR.sonGoz[10]; }
+  const L = Math.hypot(fx, fz) || 1; AR.ileri = [fx / L, 0, fz / L];
+  arIzgaraKur(); arUst(AR.ustYazi);
+  sesCal("basla", true);
+}
+function arKare(zaman, frame) {
+  const s = frame.session; s.requestAnimationFrame(arKare);
+  const gl = AR.gl, poz = frame.getViewerPose(AR.ref), katman = s.renderState.baseLayer;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, katman.framebuffer);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (!poz) return;
+  AR.sonGoz = poz.transform.matrix; AR.halkaM = null;
+  if (!AR.koken && AR.hit) {
+    const sonuc = frame.getHitTestResults(AR.hit);
+    if (sonuc.length) { AR.halkaM = sonuc[0].getPose(AR.ref).transform.matrix; arUst(t("ar_bulundu")); }
+  }
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.DEPTH_TEST);
+  for (const v of poz.views) {
+    const vp = katman.getViewport(v);
+    gl.viewport(vp.x, vp.y, vp.width, vp.height);
+    gl.uniformMatrix4fv(AR.loc.P, false, v.projectionMatrix);
+    gl.uniformMatrix4fv(AR.loc.V, false, v.transform.inverse.matrix);
+    if (AR.koken) arCiz(AR.dizi); else if (AR.halkaM) arCiz(AR_HALKA, AR.halkaM);
+  }
+}
+for (const id of ["arSol5", "arSag5", "arSol1", "arSag1", "arYeniden", "arCik"]) $(id).addEventListener("beforexrselect", e => e.preventDefault());
+$("arSol5").onclick = () => arDondur(5);
+$("arSag5").onclick = () => arDondur(-5);
+$("arSol1").onclick = () => arDondur(1);
+$("arSag1").onclick = () => arDondur(-1);
+$("arYeniden").onclick = () => { AR.koken = null; AR.ileri = null; AR.dizi = []; arUst(t("ar_yeniden_ara")); };
+$("arCik").onclick = () => { if (AR.oturum) AR.oturum.end(); };
+$("bAR").onclick = arBaslat;
+
+// ======================= INTERNETSIZ CALISMA (PWA) =======================
+// sw.js sayfayi tablete kaydeder; internet yokken de acilir.
+(function cevrimdisiHazirla() {
+  if (!("serviceWorker" in navigator)) { cdDurum = ["cd_yok", "", "#e0555f"]; cdYaz(); return; }
+  navigator.serviceWorker.register("sw.js")
+    .then(() => navigator.serviceWorker.ready)
+    .then(() => { cdDurum = ["cd_hazir", "", "#3fd17a"]; cdYaz(); })
+    .catch(e => { cdDurum = ["cd_hata", e.message, "#e0555f"]; cdYaz(); console.log(e); });
+})();
+</script>
+</body>
+</html>
